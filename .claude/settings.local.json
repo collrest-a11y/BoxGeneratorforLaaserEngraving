@@ -1,7 +1,9 @@
 {
   "permissions": {
     "allow": [
-      "Bash(dir C:UsersBrendansourcereposBoxGeneratorforLaaserEngraving)"
+      "Bash(dir C:UsersBrendansourcereposBoxGeneratorforLaaserEngraving)",
+      "Bash(dir)",
+      "Bash(git add:*)"
     ],
     "deny": [],
     "ask": []
