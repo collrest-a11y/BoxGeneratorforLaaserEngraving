@@ -183,6 +183,13 @@ def custom_openapi():
 
 app.openapi = custom_openapi
 
+# Include API routers
+from .api.v1.auth import router as auth_router
+from .api.v1.boxes import router as box_router
+
+app.include_router(auth_router, prefix="/api/v1")
+app.include_router(box_router, prefix="/api/v1")
+
 
 @app.get("/docs", include_in_schema=False)
 async def custom_swagger_ui_html():
