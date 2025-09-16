@@ -32,7 +32,7 @@ export const AIGenerator: React.FC<AIGeneratorProps> = ({
 }) => {
   const [state, setState] = useState<AIGeneratorState>({
     availableModels: MOCK_MODELS,
-    activeModel: MOCK_MODELS[0],
+    activeModel: MOCK_MODELS[0] || null,
     currentParameters: DEFAULT_GENERATION_PARAMETERS,
     promptTemplates: [],
     promptHistory: [],
@@ -188,8 +188,8 @@ export const AIGenerator: React.FC<AIGeneratorProps> = ({
         <div className="bg-blue-50 border-b border-blue-200 p-3">
           <ProgressTracker
             job={state.currentJob}
-            queuePosition={state.queuePosition}
-            estimatedWaitTime={state.estimatedWaitTime}
+            {...(state.queuePosition && { queuePosition: state.queuePosition })}
+            {...(state.estimatedWaitTime && { estimatedWaitTime: state.estimatedWaitTime })}
             onCancel={() => handleJobCancel(state.currentJob!.id)}
           />
         </div>
@@ -263,7 +263,7 @@ function generateId(): string {
 }
 
 async function simulateGeneration(
-  job: GenerationJob,
+  _job: GenerationJob,
   onProgress: (progress: number) => void
 ): Promise<void> {
   const steps = 10;

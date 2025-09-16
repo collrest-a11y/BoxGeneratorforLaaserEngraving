@@ -13,9 +13,7 @@ import {
   ChevronUp,
   Sparkles,
   Target,
-  Layers,
-  Scissors,
-  Gauge
+  Layers
 } from 'lucide-react';
 
 interface LaserOptimizationPanelProps {

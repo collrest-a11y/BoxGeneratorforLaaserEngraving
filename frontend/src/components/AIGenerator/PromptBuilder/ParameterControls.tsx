@@ -37,8 +37,7 @@ export const ParameterControls: React.FC<ParameterControlsProps> = ({
       steps: 25,
       guidance: 7.5,
       sampler: 'euler_a',
-      scheduler: 'normal',
-      seed: undefined
+      scheduler: 'normal'
     });
   };
 
@@ -192,9 +191,14 @@ export const ParameterControls: React.FC<ParameterControlsProps> = ({
               type="number"
               placeholder="Random"
               value={parameters.seed || ''}
-              onChange={(e) => onParametersChange({
-                seed: e.target.value ? parseInt(e.target.value) : undefined
-              })}
+              onChange={(e) => {
+                const seedValue = e.target.value ? parseInt(e.target.value) : undefined;
+                if (seedValue !== undefined) {
+                  onParametersChange({ seed: seedValue });
+                } else {
+                  onParametersChange({ seed: undefined } as Partial<GenerationParameters>);
+                }
+              }}
               className="flex-1"
             />
             <Button

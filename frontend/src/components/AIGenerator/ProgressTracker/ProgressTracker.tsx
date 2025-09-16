@@ -11,8 +11,6 @@ import {
   Cpu,
   HardDrive,
   Activity,
-  Pause,
-  Play,
   BarChart3
 } from 'lucide-react';
 
