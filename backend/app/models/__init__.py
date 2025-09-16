@@ -7,6 +7,7 @@ from .user import User, UserRole, UserStatus
 from .project import Project, ProjectStatus, ProjectVisibility
 from .file import ProjectFile, FileType, FileStatus
 from .box import BoxTemplate, BoxDesign, BoxFile, BoxPanel, JointType, BoxUnit
+from .material import Material, CuttingParameter, EngravingParameter, LaserMachine, MaterialCalibration
 
 # Add the relationship back to User model
 User.projects = relationship(
@@ -43,4 +44,9 @@ __all__ = [
     "BoxPanel",
     "JointType",
     "BoxUnit",
+    "Material",
+    "CuttingParameter",
+    "EngravingParameter",
+    "LaserMachine",
+    "MaterialCalibration",
 ]

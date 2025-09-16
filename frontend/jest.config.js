@@ -19,7 +19,19 @@ const config = {
     '!src/**/*.d.ts',
     '!src/**/*.stories.{js,jsx,ts,tsx}',
     '!src/**/index.{js,jsx,ts,tsx}',
+    '!src/**/*.test.{js,jsx,ts,tsx}',
+    '!src/**/*.spec.{js,jsx,ts,tsx}',
+    '!src/**/__tests__/**',
+    '!src/**/__mocks__/**',
   ],
+  coverageReporters: [
+    'text',
+    'lcov',
+    'html',
+    'json-summary',
+    'cobertura',
+  ],
+  coverageDirectory: 'coverage',
   coverageThreshold: {
     global: {
       branches: 80,

@@ -52,6 +52,8 @@ interface ProjectDetailPageProps {
 }
 
 export default function ProjectDetailPage({ params }: ProjectDetailPageProps) {
+  // In a real application, you would use params.id to fetch the project data
+  console.log('Project ID:', params.id);
   return (
     <div className="min-h-screen bg-background">
       <header className="border-b">

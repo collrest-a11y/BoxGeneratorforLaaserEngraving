@@ -50,3 +50,31 @@ pyclamd==0.5.0
 
 # File Validation
 filetype==1.2.0
+
+# AI/ML Dependencies
+torch==2.1.2
+torchvision==0.16.2
+torchaudio==2.1.2
+diffusers==0.25.1
+transformers==4.36.2
+accelerate==0.25.0
+xformers==0.0.23.post1
+safetensors==0.4.1
+
+# Cloud AI APIs
+replicate==0.22.0
+openai==1.6.1
+
+# Additional AI utilities
+compel==2.0.2
+controlnet-aux==0.0.7
+
+# GPU Monitoring and System Metrics
+GPUtil==1.4.0
+psutil==6.1.0
+
+# HuggingFace Hub Integration
+huggingface-hub==0.20.3
+
+# Additional Image Processing for AI
+imageio==2.36.1

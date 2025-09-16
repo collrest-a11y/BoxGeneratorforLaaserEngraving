@@ -4,6 +4,15 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_swagger_ui_html, get_redoc_html
 from fastapi.openapi.utils import get_openapi
+from contextlib import asynccontextmanager
+
+from .core.middleware import setup_middleware
+from .core.rate_limiting import setup_rate_limiting, cleanup_rate_limiting, RateLimitMiddleware
+from .core.csrf_protection import setup_csrf_middleware
+from .core.security import setup_security_managers, cleanup_security_managers
+from .core.input_security import setup_input_security_middleware
+from .core.audit_logging import setup_audit_logging, cleanup_audit_logging
+from .core.config import settings
 
 # Version and metadata
 API_VERSION = "1.0.0"
@@ -71,8 +80,25 @@ List endpoints support pagination with query parameters:
 
 """
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Application lifespan manager for startup and shutdown events."""
+    # Startup
+    await setup_rate_limiting()
+    await setup_security_managers()
+    await setup_audit_logging()
+
+    yield
+
+    # Shutdown
+    await cleanup_rate_limiting()
+    await cleanup_security_managers()
+    await cleanup_audit_logging()
+
+
 # Create FastAPI app with enhanced documentation
 app = FastAPI(
+    lifespan=lifespan,
     title=TITLE,
     description=DESCRIPTION,
     version=API_VERSION,
@@ -91,13 +117,22 @@ app = FastAPI(
     redoc_url=None,  # Disable default redoc to customize
 )
 
-# CORS middleware
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["http://localhost:3000", "https://localhost:3000"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+# Setup all middleware (includes CORS, security headers, logging, error handling)
+setup_middleware(app)
+
+# Setup rate limiting middleware
+if settings.RATE_LIMIT_ENABLED:
+    app.add_middleware(RateLimitMiddleware, redis_url=settings.REDIS_URL)
+
+# Setup CSRF protection middleware
+setup_csrf_middleware(app, secret_key=settings.SECRET_KEY, redis_url=settings.REDIS_URL)
+
+# Setup input security middleware (SQL injection and XSS protection)
+setup_input_security_middleware(
+    app,
+    enable_sql_injection_protection=True,
+    enable_xss_protection=True,
+    strict_mode=settings.ENVIRONMENT == 'production'
 )
 
 
@@ -135,6 +170,10 @@ def custom_openapi():
             {
                 "name": "Image Processing",
                 "description": "Image upload, transformation, and optimization for laser engraving",
+            },
+            {
+                "name": "AI Generation",
+                "description": "AI image generation, optimization, and model management",
             },
             {
                 "name": "Materials",
@@ -191,10 +230,14 @@ app.openapi = custom_openapi
 from .api.v1.auth import router as auth_router
 from .api.v1.boxes import router as box_router
 from .api.v1.images import router as image_router
+from .api.v1.materials import router as materials_router
+from .api.v1.ai import router as ai_router
 
 app.include_router(auth_router, prefix="/api/v1")
 app.include_router(box_router, prefix="/api/v1")
 app.include_router(image_router, prefix="/api/v1")
+app.include_router(materials_router, prefix="/api/v1")
+app.include_router(ai_router, prefix="/api/v1")
 
 
 @app.get("/docs", include_in_schema=False)

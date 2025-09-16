@@ -32,7 +32,7 @@ const projectFormSchema = z.object({
     })
     .optional(),
   materialType: z.enum(["wood", "acrylic", "leather", "metal", "other"], {
-    required_error: "Please select a material type.",
+    message: "Please select a material type.",
   }),
   thickness: z
     .number()
