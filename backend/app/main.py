@@ -13,6 +13,7 @@ from .core.security import setup_security_managers, cleanup_security_managers
 from .core.input_security import setup_input_security_middleware
 from .core.audit_logging import setup_audit_logging, cleanup_audit_logging
 from .core.validation import setup_validation_middleware
+from .core.auth_hardening import setup_authentication_hardening, cleanup_authentication_hardening
 from .core.config import settings
 
 # Version and metadata
@@ -88,6 +89,7 @@ async def lifespan(app: FastAPI):
     await setup_rate_limiting()
     await setup_security_managers()
     await setup_audit_logging()
+    await setup_authentication_hardening()
 
     yield
 
@@ -95,6 +97,7 @@ async def lifespan(app: FastAPI):
     await cleanup_rate_limiting()
     await cleanup_security_managers()
     await cleanup_audit_logging()
+    await cleanup_authentication_hardening()
 
 
 # Create FastAPI app with enhanced documentation
