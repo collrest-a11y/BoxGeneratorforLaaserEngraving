@@ -2,9 +2,10 @@
 name: Full-Laser-Package
 status: backlog
 created: 2025-09-16T02:57:05Z
+updated: 2025-09-16T03:13:41Z
 progress: 0%
 prd: .claude/prds/Full-Laser-Package.md
-github: [Will be updated when synced to GitHub]
+github: https://github.com/collrest-a11y/BoxGeneratorforLaaserEngraving/issues/1
 ---
 
 # Epic: Full-Laser-Package
@@ -209,21 +210,19 @@ High-level task categories (≤10 total tasks):
 - Security audit and vulnerability remediation
 
 ## Tasks Created
-
-- [ ] 001.md - Project Foundation Setup (parallel: false, dependencies: none)
-- [ ] 002.md - Core Box Designer (parallel: false, dependencies: 001)
-- [ ] 003.md - Image Processing Engine (parallel: true, dependencies: 001)
-- [ ] 004.md - Laser Calculator (parallel: true, dependencies: 001)
-- [ ] 005.md - AI Integration (parallel: false, dependencies: 003)
-- [ ] 006.md - Advanced Box Features (parallel: false, dependencies: 002)
-- [ ] 007.md - Performance Optimization (parallel: true, dependencies: 002, 003, 004)
-- [ ] 008.md - Security & Validation (parallel: true, dependencies: 001, 003)
-- [ ] 009.md - Testing & Quality (parallel: false, dependencies: 002, 003, 004, 005, 006)
-- [ ] 010.md - Production Deployment (parallel: false, dependencies: 007, 008, 009)
+- [ ] #2 - Security & Validation (parallel: true)
+- [ ] #3 - AI Integration (parallel: false)
+- [ ] #4 - Testing & Quality (parallel: false)
+- [ ] #5 - Project Foundation Setup (parallel: false)
+- [ ] #6 - Advanced Box Features (parallel: false)
+- [ ] #7 - Production Deployment (parallel: false)
+- [ ] #8 - Core Box Designer (parallel: false)
+- [ ] #9 - Performance Optimization (parallel: true)
+- [ ] #10 - Image Processing Engine (parallel: true)
+- [ ] #11 - Laser Calculator (parallel: true)
 
 **Task Summary:**
 - Total tasks: 10
-- Parallel tasks: 4 (003, 004, 007, 008)
-- Sequential tasks: 6 (001, 002, 005, 006, 009, 010)
-- Estimated total effort: 25-30 days (500-600 hours)
-- Critical path: 001 → 002 → 006 → 009 → 010 (Foundation → Box → Advanced → Testing → Production)
+- Parallel tasks: 4 (Image Processing, Laser Calculator, Performance Optimization, Security & Validation)
+- Sequential tasks: 6 (Foundation → Box Designer → Advanced Features → Testing → Production)
+- Critical path: #5 → #8 → #6 → #4 → #7 (Foundation → Box → Advanced → Testing → Production)
