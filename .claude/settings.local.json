@@ -3,7 +3,10 @@
     "allow": [
       "Bash(dir C:UsersBrendansourcereposBoxGeneratorforLaaserEngraving)",
       "Bash(dir)",
-      "Bash(git add:*)"
+      "Bash(git add:*)",
+      "Bash(git commit:*)",
+      "Bash(git checkout:*)",
+      "Bash(git pull:*)"
     ],
     "deny": [],
     "ask": []
