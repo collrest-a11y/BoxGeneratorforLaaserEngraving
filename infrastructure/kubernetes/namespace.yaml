@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: laser-engraving
+  labels:
+    name: laser-engraving
+    environment: production

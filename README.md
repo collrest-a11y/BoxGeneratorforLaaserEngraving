@@ -1,490 +1,299 @@
-# Claude Code PM
+# Laser Engraving Suite
 
-[![Automaze](https://img.shields.io/badge/By-automaze.io-4b3baf)](https://automaze.io)
-&nbsp;
-[![Claude Code](https://img.shields.io/badge/+-Claude%20Code-d97757)](https://github.com/automazeio/ccpm/blob/main/README.md)
-[![GitHub Issues](https://img.shields.io/badge/+-GitHub%20Issues-1f2328)](https://github.com/automazeio/ccpm)
-&nbsp;
-[![MIT License](https://img.shields.io/badge/License-MIT-28a745)](https://github.com/automazeio/ccpm/blob/main/LICENSE)
-&nbsp;
-[![Follow on 𝕏](https://img.shields.io/badge/𝕏-@aroussi-1c9bf0)](http://x.com/intent/follow?screen_name=aroussi)
-&nbsp;
-[![Star this repo](https://img.shields.io/badge/★-Star%20this%20repo-e7b10b)](https://github.com/automazeio/ccpm)
+A comprehensive full-stack application for generating and managing laser engraving projects, featuring parametric box generation, design visualization, and automated CAM workflows.
 
-### Claude Code workflow to ship ~~faster~~ _better_ using spec-driven development, GitHub issues, Git worktrees, and mutiple AI agents running in parallel.
+## 🚀 Features
 
-Stop losing context. Stop blocking on tasks. Stop shipping bugs. This battle-tested system turns PRDs into epics, epics into GitHub issues, and issues into production code – with full traceability at every step.
+- **Parametric Box Generator**: Create custom boxes with precise measurements
+- **Real-time 3D Visualization**: Preview designs before cutting
+- **Material Database**: Optimized settings for different materials
+- **File Export**: Support for SVG, DXF, and G-code formats
+- **Project Management**: Save and organize multiple designs
+- **User Authentication**: Secure user accounts and project sharing
 
-![Claude Code PM](screenshot.webp)
+## 🏗️ Architecture
 
-## Table of Contents
+This is a modern full-stack application built with:
 
-- [Background](#background)
-- [The Workflow](#the-workflow)
-- [What Makes This Different?](#what-makes-this-different)
-- [Why GitHub Issues?](#why-github-issues)
-- [Core Principle: No Vibe Coding](#core-principle-no-vibe-coding)
-- [System Architecture](#system-architecture)
-- [Workflow Phases](#workflow-phases)
-- [Command Reference](#command-reference)
-- [The Parallel Execution System](#the-parallel-execution-system)
-- [Key Features & Benefits](#key-features--benefits)
-- [Proven Results](#proven-results)
-- [Example Flow](#example-flow)
-- [Get Started Now](#get-started-now)
-- [Local vs Remote](#local-vs-remote)
-- [Technical Notes](#technical-notes)
-- [Support This Project](#support-this-project)
+### Frontend
+- **Next.js 14+** with TypeScript
+- **Tailwind CSS** for responsive design
+- **Three.js** for 3D visualization
+- **Zustand** for state management
+- **React Hook Form + Zod** for form validation
 
-## Background
+### Backend
+- **FastAPI** with Python 3.11+
+- **PostgreSQL** database with SQLAlchemy ORM
+- **Alembic** for database migrations
+- **JWT authentication**
+- **S3-compatible storage** for file management
 
-Every team struggles with the same problems:
-- **Context evaporates** between sessions, forcing constant re-discovery
-- **Parallel work creates conflicts** when multiple developers touch the same code
-- **Requirements drift** as verbal decisions override written specs
-- **Progress becomes invisible** until the very end
+### Infrastructure
+- **Docker & Docker Compose** for development
+- **GitHub Actions** for CI/CD
+- **Production-ready** deployment configurations
 
-This system solves all of that.
+## 📋 Prerequisites
 
-## The Workflow
+Before you begin, ensure you have the following installed:
 
-```mermaid
-graph LR
-    A[PRD Creation] --> B[Epic Planning]
-    B --> C[Task Decomposition]
-    C --> D[GitHub Sync]
-    D --> E[Parallel Execution]
-```
+- **Node.js 18+** and npm
+- **Python 3.11+** and pip
+- **Docker** and Docker Compose
+- **PostgreSQL** (or use Docker)
+- **Git**
 
-### See It In Action (60 seconds)
+## 🛠️ Quick Start
+
+### 1. Clone the Repository
 
 ```bash
-# Create a comprehensive PRD through guided brainstorming
-/pm:prd-new memory-system
-
-# Transform PRD into a technical epic with task breakdown
-/pm:prd-parse memory-system
-
-# Push to GitHub and start parallel execution
-/pm:epic-oneshot memory-system
-/pm:issue-start 1235
+git clone <repository-url>
+cd BoxGeneratorforLaaserEngraving
 ```
 
-## What Makes This Different?
+### 2. Environment Setup
 
-| Traditional Development | Claude Code PM System |
-|------------------------|----------------------|
-| Context lost between sessions | **Persistent context** across all work |
-| Serial task execution | **Parallel agents** on independent tasks |
-| "Vibe coding" from memory | **Spec-driven** with full traceability |
-| Progress hidden in branches | **Transparent audit trail** in GitHub |
-| Manual task coordination | **Intelligent prioritization** with `/pm:next` |
-
-## Why GitHub Issues?
-
-Most Claude Code workflows operate in isolation – a single developer working with AI in their local environment. This creates a fundamental problem: **AI-assisted development becomes a silo**.
-
-By using GitHub Issues as our database, we unlock something powerful:
-
-### 🤝 **True Team Collaboration**
-- Multiple Claude instances can work on the same project simultaneously
-- Human developers see AI progress in real-time through issue comments
-- Team members can jump in anywhere – the context is always visible
-- Managers get transparency without interrupting flow
-
-### 🔄 **Seamless Human-AI Handoffs**
-- AI can start a task, human can finish it (or vice versa)
-- Progress updates are visible to everyone, not trapped in chat logs
-- Code reviews happen naturally through PR comments
-- No "what did the AI do?" meetings
-
-### 📈 **Scalable Beyond Solo Work**
-- Add team members without onboarding friction
-- Multiple AI agents working in parallel on different issues
-- Distributed teams stay synchronized automatically
-- Works with existing GitHub workflows and tools
-
-### 🎯 **Single Source of Truth**
-- No separate databases or project management tools
-- Issue state is the project state
-- Comments are the audit trail
-- Labels provide organization
-
-This isn't just a project management system – it's a **collaboration protocol** that lets humans and AI agents work together at scale, using infrastructure your team already trusts.
-
-## Core Principle: No Vibe Coding
-
-> **Every line of code must trace back to a specification.**
-
-We follow a strict 5-phase discipline:
-
-1. **🧠 Brainstorm** - Think deeper than comfortable
-2. **📝 Document** - Write specs that leave nothing to interpretation
-3. **📐 Plan** - Architect with explicit technical decisions
-4. **⚡ Execute** - Build exactly what was specified
-5. **📊 Track** - Maintain transparent progress at every step
-
-No shortcuts. No assumptions. No regrets.
-
-## System Architecture
-
-```
-.claude/
-├── CLAUDE.md          # Always-on instructions (copy content to your project's CLAUDE.md file)
-├── agents/            # Task-oriented agents (for context preservation)
-├── commands/          # Command definitions
-│   ├── context/       # Create, update, and prime context
-│   ├── pm/            # ← Project management commands (this system)
-│   └── testing/       # Prime and execute tests (edit this)
-├── context/           # Project-wide context files
-├── epics/             # ← PM's local workspace (place in .gitignore)
-│   └── [epic-name]/   # Epic and related tasks
-│       ├── epic.md    # Implementation plan
-│       ├── [#].md     # Individual task files
-│       └── updates/   # Work-in-progress updates
-├── prds/              # ← PM's PRD files
-├── rules/             # Place any rule files you'd like to reference here
-└── scripts/           # Place any script files you'd like to use here
-```
-
-## Workflow Phases
-
-### 1. Product Planning Phase
+Copy the environment template and configure your settings:
 
 ```bash
-/pm:prd-new feature-name
+cp .env.example .env
 ```
-Launches comprehensive brainstorming to create a Product Requirements Document capturing vision, user stories, success criteria, and constraints.
 
-**Output:** `.claude/prds/feature-name.md`
+Edit `.env` with your specific configuration:
 
-### 2. Implementation Planning Phase
+```env
+# Database
+DATABASE_URL=postgresql://user:password@localhost:5432/laser_engraving
+POSTGRES_USER=laser_user
+POSTGRES_PASSWORD=your_secure_password
+POSTGRES_DB=laser_engraving
+
+# Backend
+BACKEND_SECRET_KEY=your-secret-key-here
+BACKEND_CORS_ORIGINS=http://localhost:3000
+
+# Frontend
+NEXT_PUBLIC_API_URL=http://localhost:8000
+
+# Storage (MinIO for local development)
+MINIO_ROOT_USER=admin
+MINIO_ROOT_PASSWORD=password123
+S3_ENDPOINT=http://localhost:9000
+S3_ACCESS_KEY=admin
+S3_SECRET_KEY=password123
+S3_BUCKET_NAME=laser-engraving
+```
+
+### 3. Start with Docker (Recommended)
 
 ```bash
-/pm:prd-parse feature-name
+# Start all services
+docker-compose up -d
+
+# View logs
+docker-compose logs -f
+
+# Stop services
+docker-compose down
 ```
-Transforms PRD into a technical implementation plan with architectural decisions, technical approach, and dependency mapping.
 
-**Output:** `.claude/epics/feature-name/epic.md`
+This will start:
+- Frontend at http://localhost:3000
+- Backend API at http://localhost:8000
+- PostgreSQL database at localhost:5432
+- MinIO storage at http://localhost:9000
 
-### 3. Task Decomposition Phase
+### 4. Manual Setup (Alternative)
+
+#### Backend Setup
 
 ```bash
-/pm:epic-decompose feature-name
+cd backend
+
+# Create virtual environment
+python -m venv venv
+source venv/bin/activate  # On Windows: venv\Scripts\activate
+
+# Install dependencies
+pip install -r requirements.txt
+
+# Run database migrations
+alembic upgrade head
+
+# Start the server
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
-Breaks epic into concrete, actionable tasks with acceptance criteria, effort estimates, and parallelization flags.
 
-**Output:** `.claude/epics/feature-name/[task].md`
-
-### 4. GitHub Synchronization
+#### Frontend Setup
 
 ```bash
-/pm:epic-sync feature-name
-# Or for confident workflows:
-/pm:epic-oneshot feature-name
-```
-Pushes epic and tasks to GitHub as issues with appropriate labels and relationships.
+cd frontend
 
-### 5. Execution Phase
+# Install dependencies
+npm install
+
+# Start development server
+npm run dev
+```
+
+## 🧪 Testing
+
+### Running Tests
 
 ```bash
-/pm:issue-start 1234  # Launch specialized agent
-/pm:issue-sync 1234   # Push progress updates
-/pm:next             # Get next priority task
+# Backend tests
+cd backend
+pytest
+
+# Frontend tests
+cd frontend
+npm test
+
+# Run all tests with coverage
+npm run test:coverage
 ```
-Specialized agents implement tasks while maintaining progress updates and an audit trail.
 
-## Command Reference
+### Test Coverage
 
-> [!TIP]
-> Type `/pm:help` for a concise command summary
+- Minimum 80% coverage required for all new code
+- Integration tests for all API endpoints
+- Component tests for all React components
+- E2E tests for critical user flows
 
-### Initial Setup
-- `/pm:init` - Install dependencies and configure GitHub
+## 🔧 Development
 
-### PRD Commands
-- `/pm:prd-new` - Launch brainstorming for new product requirement
-- `/pm:prd-parse` - Convert PRD to implementation epic
-- `/pm:prd-list` - List all PRDs
-- `/pm:prd-edit` - Edit existing PRD
-- `/pm:prd-status` - Show PRD implementation status
+### Project Structure
 
-### Epic Commands
-- `/pm:epic-decompose` - Break epic into task files
-- `/pm:epic-sync` - Push epic and tasks to GitHub
-- `/pm:epic-oneshot` - Decompose and sync in one command
-- `/pm:epic-list` - List all epics
-- `/pm:epic-show` - Display epic and its tasks
-- `/pm:epic-close` - Mark epic as complete
-- `/pm:epic-edit` - Edit epic details
-- `/pm:epic-refresh` - Update epic progress from tasks
+```
+laser-engraving-suite/
+├── frontend/                 # Next.js application
+│   ├── components/          # React components
+│   ├── pages/               # Next.js pages
+│   ├── hooks/               # Custom React hooks
+│   ├── store/               # Zustand stores
+│   ├── utils/               # Utility functions
+│   └── types/               # TypeScript types
+├── backend/                  # FastAPI application
+│   ├── app/
+│   │   ├── api/             # API routes
+│   │   ├── core/            # Core functionality
+│   │   ├── db/              # Database models
+│   │   ├── schemas/         # Pydantic schemas
+│   │   └── services/        # Business logic
+│   ├── alembic/             # Database migrations
+│   └── tests/               # Backend tests
+├── database/                 # Database scripts
+├── docker/                   # Docker configurations
+├── docs/                     # Documentation
+└── infrastructure/           # Deployment configs
+```
 
-### Issue Commands
-- `/pm:issue-show` - Display issue and sub-issues
-- `/pm:issue-status` - Check issue status
-- `/pm:issue-start` - Begin work with specialized agent
-- `/pm:issue-sync` - Push updates to GitHub
-- `/pm:issue-close` - Mark issue as complete
-- `/pm:issue-reopen` - Reopen closed issue
-- `/pm:issue-edit` - Edit issue details
+### Code Quality
 
-### Workflow Commands
-- `/pm:next` - Show next priority issue with epic context
-- `/pm:status` - Overall project dashboard
-- `/pm:standup` - Daily standup report
-- `/pm:blocked` - Show blocked tasks
-- `/pm:in-progress` - List work in progress
+This project uses automated code quality tools:
 
-### Sync Commands
-- `/pm:sync` - Full bidirectional sync with GitHub
-- `/pm:import` - Import existing GitHub issues
+- **ESLint** and **Prettier** for JavaScript/TypeScript
+- **Black** and **mypy** for Python
+- **Pre-commit hooks** for automated checks
+- **Husky** for Git hooks
 
-### Maintenance Commands
-- `/pm:validate` - Check system integrity
-- `/pm:clean` - Archive completed work
-- `/pm:search` - Search across all content
+### Git Workflow
 
-## The Parallel Execution System
+1. Create feature branch from `main`
+2. Make changes with descriptive commits
+3. Run tests locally: `npm run test:all`
+4. Push and create Pull Request
+5. Ensure CI passes before merging
 
-### Issues Aren't Atomic
+## 📖 API Documentation
 
-Traditional thinking: One issue = One developer = One task
+### Interactive API Docs
 
-**Reality: One issue = Multiple parallel work streams**
+- **Swagger UI**: http://localhost:8000/docs
+- **ReDoc**: http://localhost:8000/redoc
 
-A single "Implement user authentication" issue isn't one task. It's...
+### Key Endpoints
 
-- **Agent 1**: Database tables and migrations
-- **Agent 2**: Service layer and business logic
-- **Agent 3**: API endpoints and middleware
-- **Agent 4**: UI components and forms
-- **Agent 5**: Test suites and documentation
+```
+POST   /api/v1/auth/login           # User authentication
+GET    /api/v1/projects             # List user projects
+POST   /api/v1/projects             # Create new project
+GET    /api/v1/projects/{id}        # Get project details
+PUT    /api/v1/projects/{id}        # Update project
+DELETE /api/v1/projects/{id}        # Delete project
+POST   /api/v1/generate/box         # Generate box design
+POST   /api/v1/export/svg           # Export as SVG
+POST   /api/v1/export/dxf           # Export as DXF
+POST   /api/v1/export/gcode         # Export as G-code
+```
 
-All running **simultaneously** in the same worktree.
+## 🚀 Deployment
 
-### The Math of Velocity
+### Environment Configurations
 
-**Traditional Approach:**
-- Epic with 3 issues
-- Sequential execution
+- **Development**: Local with hot reload
+- **Staging**: Docker containers with test data
+- **Production**: Kubernetes with proper secrets
 
-**This System:**
-- Same epic with 3 issues
-- Each issue splits into ~4 parallel streams
-- **12 agents working simultaneously**
+### CI/CD Pipeline
 
-We're not assigning agents to issues. We're **leveraging multiple agents** to ship faster.
+The GitHub Actions pipeline automatically:
 
-### Context Optimization
+1. **Test**: Runs all tests on pull requests
+2. **Build**: Creates Docker images for both frontend and backend
+3. **Security**: Scans for vulnerabilities
+4. **Deploy**: Deploys to staging on main branch
+5. **Production**: Manual approval required for production deployment
 
-**Traditional single-thread approach:**
-- Main conversation carries ALL the implementation details
-- Context window fills with database schemas, API code, UI components
-- Eventually hits context limits and loses coherence
-
-**Parallel agent approach:**
-- Main thread stays clean and strategic
-- Each agent handles its own context in isolation
-- Implementation details never pollute the main conversation
-- Main thread maintains oversight without drowning in code
-
-Your main conversation becomes the conductor, not the orchestra.
-
-### GitHub vs Local: Perfect Separation
-
-**What GitHub Sees:**
-- Clean, simple issues
-- Progress updates
-- Completion status
-
-**What Actually Happens Locally:**
-- Issue #1234 explodes into 5 parallel agents
-- Agents coordinate through Git commits
-- Complex orchestration hidden from view
-
-GitHub doesn't need to know HOW the work got done – just that it IS done.
-
-### The Command Flow
+### Production Deployment
 
 ```bash
-# Analyze what can be parallelized
-/pm:issue-analyze 1234
+# Build production images
+docker-compose -f docker-compose.prod.yml build
 
-# Launch the swarm
-/pm:epic-start memory-system
+# Deploy to production
+docker-compose -f docker-compose.prod.yml up -d
 
-# Watch the magic
-# 12 agents working across 3 issues
-# All in: ../epic-memory-system/
-
-# One clean merge when done
-/pm:epic-merge memory-system
+# Run database migrations
+docker-compose exec backend alembic upgrade head
 ```
 
-## Key Features & Benefits
+## 🤝 Contributing
 
-### 🧠 **Context Preservation**
-Never lose project state again. Each epic maintains its own context, agents read from `.claude/context/`, and updates locally before syncing.
+We welcome contributions! Please follow these steps:
 
-### ⚡ **Parallel Execution**
-Ship faster with multiple agents working simultaneously. Tasks marked `parallel: true` enable conflict-free concurrent development.
+1. **Fork** the repository
+2. **Create** a feature branch (`git checkout -b feature/amazing-feature`)
+3. **Commit** your changes (`git commit -m 'Add amazing feature'`)
+4. **Push** to the branch (`git push origin feature/amazing-feature`)
+5. **Open** a Pull Request
 
-### 🔗 **GitHub Native**
-Works with tools your team already uses. Issues are the source of truth, comments provide history, and there is no dependency on the Projects API.
+### Development Guidelines
 
-### 🤖 **Agent Specialization**
-Right tool for every job. Different agents for UI, API, and database work. Each reads requirements and posts updates automatically.
+- Follow existing code style and conventions
+- Add tests for new functionality
+- Update documentation as needed
+- Ensure all CI checks pass
+- Write clear, descriptive commit messages
 
-### 📊 **Full Traceability**
-Every decision is documented. PRD → Epic → Task → Issue → Code → Commit. Complete audit trail from idea to production.
+## 📄 License
 
-### 🚀 **Developer Productivity**
-Focus on building, not managing. Intelligent prioritization, automatic context loading, and incremental sync when ready.
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
 
-## Proven Results
+## 🆘 Support
 
-Teams using this system report:
-- **89% less time** lost to context switching – you'll use `/compact` and `/clear` a LOT less
-- **5-8 parallel tasks** vs 1 previously – editing/testing multiple files at the same time
-- **75% reduction** in bug rates – due to the breaking down features into detailed tasks
-- **Up to 3x faster** feature delivery – based on feature size and complexity
+- **Documentation**: Check the [docs/](docs/) directory
+- **Issues**: Report bugs via GitHub Issues
+- **Discussions**: Use GitHub Discussions for questions
 
-## Example Flow
+## 🔗 Related Projects
 
-```bash
-# Start a new feature
-/pm:prd-new memory-system
-
-# Review and refine the PRD...
-
-# Create implementation plan
-/pm:prd-parse memory-system
-
-# Review the epic...
-
-# Break into tasks and push to GitHub
-/pm:epic-oneshot memory-system
-# Creates issues: #1234 (epic), #1235, #1236 (tasks)
-
-# Start development on a task
-/pm:issue-start 1235
-# Agent begins work, maintains local progress
-
-# Sync progress to GitHub
-/pm:issue-sync 1235
-# Updates posted as issue comments
-
-# Check overall status
-/pm:epic-show memory-system
-```
-
-## Get Started Now
-
-### Quick Setup (2 minutes)
-
-1. **Install this repository into your project**:
-
-   #### Unix/Linux/macOS
-
-   ```bash
-   cd path/to/your/project/
-   curl -sSL https://raw.githubusercontent.com/automazeio/ccpm/main/ccpm.sh | bash
-   # or: wget -qO- https://raw.githubusercontent.com/automazeio/ccpm/main/ccpm.sh | bash
-   ```
-
-   #### Windows (PowerShell)
-   ```bash
-   cd path/to/your/project/
-   iwr -useb https://raw.githubusercontent.com/automazeio/ccpm/main/ccpm.bat | iex
-   ```
-   > ⚠️ **IMPORTANT**: If you already have a `.claude` directory, clone this repository to a different directory and copy the contents of the cloned `.claude` directory to your project's `.claude` directory.
-
-   See full/other installation options in the [installation guide ›](https://github.com/automazeio/ccpm/tree/main/install)
-
-
-2. **Initialize the PM system**:
-   ```bash
-   /pm:init
-   ```
-   This command will:
-   - Install GitHub CLI (if needed)
-   - Authenticate with GitHub
-   - Install [gh-sub-issue extension](https://github.com/yahsan2/gh-sub-issue) for proper parent-child relationships
-   - Create required directories
-   - Update .gitignore
-
-3. **Create `CLAUDE.md`** with your repository information
-   ```bash
-   /init include rules from .claude/CLAUDE.md
-   ```
-   > If you already have a `CLAUDE.md` file, run: `/re-init` to update it with important rules from `.claude/CLAUDE.md`.
-
-4. **Prime the system**:
-   ```bash
-   /context:create
-   ```
-
-
-
-### Start Your First Feature
-
-```bash
-/pm:prd-new your-feature-name
-```
-
-Watch as structured planning transforms into shipped code.
-
-## Local vs Remote
-
-| Operation | Local | GitHub |
-|-----------|-------|--------|
-| PRD Creation | ✅ | — |
-| Implementation Planning | ✅ | — |
-| Task Breakdown | ✅ | ✅ (sync) |
-| Execution | ✅ | — |
-| Status Updates | ✅ | ✅ (sync) |
-| Final Deliverables | — | ✅ |
-
-## Technical Notes
-
-### GitHub Integration
-- Uses **gh-sub-issue extension** for proper parent-child relationships
-- Falls back to task lists if extension not installed
-- Epic issues track sub-task completion automatically
-- Labels provide additional organization (`epic:feature`, `task:feature`)
-
-### File Naming Convention
-- Tasks start as `001.md`, `002.md` during decomposition
-- After GitHub sync, renamed to `{issue-id}.md` (e.g., `1234.md`)
-- Makes it easy to navigate: issue #1234 = file `1234.md`
-
-### Design Decisions
-- Intentionally avoids GitHub Projects API complexity
-- All commands operate on local files first for speed
-- Synchronization with GitHub is explicit and controlled
-- Worktrees provide clean git isolation for parallel work
-- GitHub Projects can be added separately for visualization
+- [OpenSCAD](https://openscad.org/) - Programmable 3D CAD modeller
+- [FreeCAD](https://www.freecadweb.org/) - Open source 3D CAD modeller
+- [LaserWeb](https://laserweb.yurl.ch/) - Laser cutting software
 
 ---
 
-## Support This Project
-
-Claude Code PM was developed at [Automaze](https://automaze.io) **for developers who ship, by developers who ship**.
-
-If Claude Code PM helps your team ship better software:
-
-- ⭐ **[Star this repository](https://github.com/automazeio/ccpm)** to show your support
-- 🐦 **[Follow @aroussi on X](https://x.com/aroussi)** for updates and tips
-
-
----
-
-> [!TIP]
-> **Ship faster with Automaze.** We partner with founders to bring their vision to life, scale their business, and optimize for success.
-> **[Visit Automaze to book a call with me ›](https://automaze.io)**
-
----
-
-## Star History
-
-![Star History Chart](https://api.star-history.com/svg?repos=automazeio/ccpm)
+Made with ❤️ for the maker community

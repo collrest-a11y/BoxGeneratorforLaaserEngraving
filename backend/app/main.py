@@ -1,0 +1,268 @@
+"""Main FastAPI application with comprehensive API documentation."""
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.docs import get_swagger_ui_html, get_redoc_html
+from fastapi.openapi.utils import get_openapi
+
+# Version and metadata
+API_VERSION = "1.0.0"
+TITLE = "Laser Engraving Suite API"
+DESCRIPTION = """
+## Laser Engraving Suite Backend API
+
+A comprehensive API for managing laser engraving projects, box generation, and file processing.
+
+### Features
+
+* **User Management**: Authentication and user profiles
+* **Project Management**: Create and manage laser cutting projects
+* **Box Generation**: Parametric box design with customizable dimensions
+* **File Processing**: Import/export SVG, DXF, and G-code files
+* **Material Database**: Optimized settings for different materials
+* **3D Visualization**: Generate preview data for frontend rendering
+
+### Authentication
+
+Most endpoints require authentication using JWT tokens:
+
+```
+Authorization: Bearer <your-jwt-token>
+```
+
+### Response Format
+
+All API responses follow a consistent format:
+
+```json
+{
+  "success": true,
+  "data": { ... },
+  "message": "Optional message",
+  "errors": []
+}
+```
+
+### Error Handling
+
+Errors are returned with appropriate HTTP status codes and detailed messages:
+
+- `400 Bad Request`: Invalid input data
+- `401 Unauthorized`: Missing or invalid authentication
+- `403 Forbidden`: Insufficient permissions
+- `404 Not Found`: Resource not found
+- `422 Unprocessable Entity`: Validation errors
+- `500 Internal Server Error`: Server-side errors
+
+### Rate Limiting
+
+API requests are rate-limited to prevent abuse:
+
+- **Authenticated users**: 1000 requests per hour
+- **Anonymous users**: 100 requests per hour
+
+### Pagination
+
+List endpoints support pagination with query parameters:
+
+- `page`: Page number (default: 1)
+- `size`: Items per page (default: 20, max: 100)
+- `sort`: Sort field and direction (e.g., `created_at:desc`)
+
+"""
+
+# Create FastAPI app with enhanced documentation
+app = FastAPI(
+    title=TITLE,
+    description=DESCRIPTION,
+    version=API_VERSION,
+    terms_of_service="https://example.com/terms/",
+    contact={
+        "name": "Laser Engraving Suite Support",
+        "url": "https://example.com/contact/",
+        "email": "support@example.com",
+    },
+    license_info={
+        "name": "MIT License",
+        "url": "https://opensource.org/licenses/MIT",
+    },
+    openapi_url="/api/v1/openapi.json",
+    docs_url=None,  # Disable default docs to customize
+    redoc_url=None,  # Disable default redoc to customize
+)
+
+# CORS middleware
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000", "https://localhost:3000"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+def custom_openapi():
+    """Generate custom OpenAPI schema with enhanced documentation."""
+    if app.openapi_schema:
+        return app.openapi_schema
+
+    openapi_schema = get_openapi(
+        title=TITLE,
+        version=API_VERSION,
+        description=DESCRIPTION,
+        routes=app.routes,
+        tags=[
+            {
+                "name": "Authentication",
+                "description": "User authentication and authorization endpoints",
+            },
+            {
+                "name": "Users",
+                "description": "User management and profile operations",
+            },
+            {
+                "name": "Projects",
+                "description": "Project creation, management, and collaboration",
+            },
+            {
+                "name": "Box Generation",
+                "description": "Parametric box design and generation",
+            },
+            {
+                "name": "Files",
+                "description": "File upload, processing, and export operations",
+            },
+            {
+                "name": "Materials",
+                "description": "Material database and cutting parameters",
+            },
+            {
+                "name": "Health",
+                "description": "API health checks and system status",
+            },
+        ],
+    )
+
+    # Add security schemes
+    openapi_schema["components"]["securitySchemes"] = {
+        "BearerAuth": {
+            "type": "http",
+            "scheme": "bearer",
+            "bearerFormat": "JWT",
+            "description": "JWT token obtained from login endpoint",
+        }
+    }
+
+    # Add common response schemas
+    openapi_schema["components"]["schemas"].update({
+        "ErrorResponse": {
+            "type": "object",
+            "properties": {
+                "success": {"type": "boolean", "example": False},
+                "message": {"type": "string", "example": "Error message"},
+                "errors": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "example": ["Validation error details"]
+                }
+            }
+        },
+        "SuccessResponse": {
+            "type": "object",
+            "properties": {
+                "success": {"type": "boolean", "example": True},
+                "message": {"type": "string", "example": "Operation successful"},
+                "data": {"type": "object", "description": "Response data"}
+            }
+        }
+    })
+
+    app.openapi_schema = openapi_schema
+    return app.openapi_schema
+
+
+app.openapi = custom_openapi
+
+
+@app.get("/docs", include_in_schema=False)
+async def custom_swagger_ui_html():
+    """Custom Swagger UI with enhanced styling."""
+    return get_swagger_ui_html(
+        openapi_url=app.openapi_url,
+        title=f"{TITLE} - Documentation",
+        swagger_js_url="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js",
+        swagger_css_url="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui.css",
+        swagger_favicon_url="/favicon.ico",
+    )
+
+
+@app.get("/redoc", include_in_schema=False)
+async def redoc_html():
+    """Custom ReDoc documentation."""
+    return get_redoc_html(
+        openapi_url=app.openapi_url,
+        title=f"{TITLE} - ReDoc",
+        redoc_js_url="https://cdn.jsdelivr.net/npm/redoc@2.1.0/bundles/redoc.standalone.js",
+        redoc_favicon_url="/favicon.ico",
+    )
+
+
+@app.get("/", tags=["Health"])
+async def root():
+    """Root endpoint with API information."""
+    return {
+        "success": True,
+        "message": "Laser Engraving Suite API",
+        "version": API_VERSION,
+        "documentation": {
+            "swagger_ui": "/docs",
+            "redoc": "/redoc",
+            "openapi_json": "/api/v1/openapi.json"
+        }
+    }
+
+
+@app.get("/health", tags=["Health"])
+async def health_check():
+    """Health check endpoint for monitoring."""
+    return {
+        "success": True,
+        "status": "healthy",
+        "version": API_VERSION,
+        "timestamp": "2024-01-01T00:00:00Z"  # This would be dynamic
+    }
+
+
+# Example endpoints with proper documentation
+@app.get("/api/v1/projects", tags=["Projects"])
+async def list_projects(
+    page: int = 1,
+    size: int = 20,
+    sort: str = "created_at:desc"
+):
+    """
+    List user projects with pagination.
+
+    - **page**: Page number (default: 1)
+    - **size**: Items per page (default: 20, max: 100)
+    - **sort**: Sort field and direction (e.g., 'name:asc', 'created_at:desc')
+
+    Returns a paginated list of projects with metadata.
+    """
+    return {
+        "success": True,
+        "data": {
+            "projects": [],
+            "pagination": {
+                "page": page,
+                "size": size,
+                "total": 0,
+                "pages": 0
+            }
+        }
+    }
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=8000)
