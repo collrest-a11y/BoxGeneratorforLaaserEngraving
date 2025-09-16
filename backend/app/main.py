@@ -12,6 +12,7 @@ from .core.csrf_protection import setup_csrf_middleware
 from .core.security import setup_security_managers, cleanup_security_managers
 from .core.input_security import setup_input_security_middleware
 from .core.audit_logging import setup_audit_logging, cleanup_audit_logging
+from .core.validation import setup_validation_middleware
 from .core.config import settings
 
 # Version and metadata
@@ -134,6 +135,9 @@ setup_input_security_middleware(
     enable_xss_protection=True,
     strict_mode=settings.ENVIRONMENT == 'production'
 )
+
+# Setup input validation middleware
+setup_validation_middleware(app, strict_validation=True)
 
 
 def custom_openapi():
