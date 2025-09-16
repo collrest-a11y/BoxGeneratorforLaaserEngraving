@@ -1,0 +1,424 @@
+# Istio Service Mesh Configuration for Advanced Load Balancing
+# Provides traffic management, security, and observability
+
+apiVersion: networking.istio.io/v1beta1
+kind: Gateway
+metadata:
+  name: laser-engraving-gateway
+  namespace: laser-engraving
+spec:
+  selector:
+    istio: ingressgateway
+  servers:
+  - port:
+      number: 80
+      name: http
+      protocol: HTTP
+    hosts:
+    - laser-engraving.example.com
+    tls:
+      httpsRedirect: true
+  - port:
+      number: 443
+      name: https
+      protocol: HTTPS
+    tls:
+      mode: SIMPLE
+      credentialName: laser-engraving-tls
+    hosts:
+    - laser-engraving.example.com
+
+---
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: laser-engraving-vs
+  namespace: laser-engraving
+spec:
+  hosts:
+  - laser-engraving.example.com
+  gateways:
+  - laser-engraving-gateway
+  http:
+  # API traffic routing with load balancing
+  - match:
+    - uri:
+        prefix: /api/
+    route:
+    - destination:
+        host: backend-service
+        port:
+          number: 8000
+    timeout: 30s
+    retries:
+      attempts: 3
+      perTryTimeout: 10s
+      retryOn: 5xx,reset,connect-failure,refused-stream
+
+  # Static assets with CDN-like caching
+  - match:
+    - uri:
+        prefix: /static/
+    - uri:
+        prefix: /_next/static/
+    route:
+    - destination:
+        host: frontend-service
+        port:
+          number: 3000
+    headers:
+      response:
+        add:
+          cache-control: "public, max-age=31536000, immutable"
+          vary: "Accept-Encoding"
+
+  # WebSocket connections with sticky sessions
+  - match:
+    - uri:
+        prefix: /ws/
+    - headers:
+        upgrade:
+          exact: websocket
+    route:
+    - destination:
+        host: backend-service
+        port:
+          number: 8000
+    timeout: 0s  # No timeout for websockets
+
+  # Main frontend application
+  - match:
+    - uri:
+        prefix: /
+    route:
+    - destination:
+        host: frontend-service
+        port:
+          number: 3000
+
+---
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
+  name: backend-destination-rule
+  namespace: laser-engraving
+spec:
+  host: backend-service
+  trafficPolicy:
+    loadBalancer:
+      consistentHash:
+        httpHeaderName: "x-user-id"  # Sticky sessions for user state
+    connectionPool:
+      tcp:
+        maxConnections: 100
+        connectTimeout: 30s
+        keepAlive:
+          time: 7200s
+          interval: 75s
+      http:
+        http1MaxPendingRequests: 64
+        http2MaxRequests: 100
+        maxRequestsPerConnection: 10
+        maxRetries: 3
+        consecutiveGatewayErrors: 5
+        interval: 30s
+        baseEjectionTime: 30s
+        maxEjectionPercent: 50
+    circuitBreaker:
+      consecutiveGatewayErrors: 5
+      consecutive5xxErrors: 5
+      interval: 30s
+      baseEjectionTime: 30s
+      maxEjectionPercent: 50
+      minHealthPercent: 50
+  portLevelSettings:
+  - port:
+      number: 8000
+    connectionPool:
+      tcp:
+        maxConnections: 50
+
+---
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
+  name: frontend-destination-rule
+  namespace: laser-engraving
+spec:
+  host: frontend-service
+  trafficPolicy:
+    loadBalancer:
+      simple: LEAST_CONN  # Use least connection for frontend
+    connectionPool:
+      tcp:
+        maxConnections: 50
+        connectTimeout: 10s
+      http:
+        http1MaxPendingRequests: 32
+        maxRequestsPerConnection: 20
+        consecutive5xxErrors: 3
+        interval: 30s
+        baseEjectionTime: 30s
+
+---
+# Traffic splitting for canary deployments
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: backend-canary-vs
+  namespace: laser-engraving
+spec:
+  hosts:
+  - backend-service
+  http:
+  - match:
+    - headers:
+        x-canary:
+          exact: "true"
+    route:
+    - destination:
+        host: backend-service
+        subset: canary
+      weight: 100
+  - route:
+    - destination:
+        host: backend-service
+        subset: stable
+      weight: 90
+    - destination:
+        host: backend-service
+        subset: canary
+      weight: 10
+
+---
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
+  name: backend-canary-destination-rule
+  namespace: laser-engraving
+spec:
+  host: backend-service
+  subsets:
+  - name: stable
+    labels:
+      version: stable
+    trafficPolicy:
+      connectionPool:
+        tcp:
+          maxConnections: 100
+  - name: canary
+    labels:
+      version: canary
+    trafficPolicy:
+      connectionPool:
+        tcp:
+          maxConnections: 20
+
+---
+# Fault injection for testing resilience
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: chaos-testing-vs
+  namespace: laser-engraving
+spec:
+  hosts:
+  - backend-service
+  http:
+  - match:
+    - headers:
+        x-chaos-test:
+          exact: "delay"
+    fault:
+      delay:
+        percentage:
+          value: 100
+        fixedDelay: 5s
+    route:
+    - destination:
+        host: backend-service
+  - match:
+    - headers:
+        x-chaos-test:
+          exact: "abort"
+    fault:
+      abort:
+        percentage:
+          value: 50
+        httpStatus: 503
+    route:
+    - destination:
+        host: backend-service
+
+---
+# Rate limiting configuration
+apiVersion: networking.istio.io/v1beta1
+kind: EnvoyFilter
+metadata:
+  name: rate-limit-filter
+  namespace: laser-engraving
+spec:
+  workloadSelector:
+    labels:
+      app: istio-proxy
+  configPatches:
+  - applyTo: HTTP_FILTER
+    match:
+      context: SIDECAR_INBOUND
+      listener:
+        filterChain:
+          filter:
+            name: envoy.filters.network.http_connection_manager
+    patch:
+      operation: INSERT_BEFORE
+      value:
+        name: envoy.filters.http.local_ratelimit
+        typed_config:
+          "@type": type.googleapis.com/udpa.type.v1.TypedStruct
+          type_url: type.googleapis.com/envoy.extensions.filters.http.local_ratelimit.v3.LocalRateLimit
+          value:
+            stat_prefix: rate_limiter
+            token_bucket:
+              max_tokens: 100
+              tokens_per_fill: 100
+              fill_interval: 60s
+            filter_enabled:
+              runtime_key: rate_limit_enabled
+              default_value:
+                numerator: 100
+                denominator: HUNDRED
+            filter_enforced:
+              runtime_key: rate_limit_enforced
+              default_value:
+                numerator: 100
+                denominator: HUNDRED
+
+---
+# Service Monitor for Prometheus
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: istio-mesh-metrics
+  namespace: laser-engraving
+spec:
+  selector:
+    matchLabels:
+      app: istiod
+  endpoints:
+  - port: http-monitoring
+    interval: 15s
+    path: /stats/prometheus
+
+---
+# Peer Authentication for mTLS
+apiVersion: security.istio.io/v1beta1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: laser-engraving
+spec:
+  mtls:
+    mode: STRICT
+
+---
+# Authorization Policy for API endpoints
+apiVersion: security.istio.io/v1beta1
+kind: AuthorizationPolicy
+metadata:
+  name: api-access-policy
+  namespace: laser-engraving
+spec:
+  selector:
+    matchLabels:
+      app: backend
+  rules:
+  - to:
+    - operation:
+        methods: ["GET", "POST", "PUT", "DELETE"]
+        paths: ["/api/*"]
+    from:
+    - source:
+        principals: ["cluster.local/ns/laser-engraving/sa/frontend"]
+    - source:
+        namespaces: ["laser-engraving"]
+
+---
+# Telemetry configuration for observability
+apiVersion: telemetry.istio.io/v1alpha1
+kind: Telemetry
+metadata:
+  name: performance-metrics
+  namespace: laser-engraving
+spec:
+  metrics:
+  - providers:
+    - name: prometheus
+  - overrides:
+    - match:
+        metric: ALL_METRICS
+      tagOverrides:
+        request_id:
+          operation: UPSERT
+          value: "%{REQUEST_ID}"
+        user_id:
+          operation: UPSERT
+          value: "%{REQUEST_HEADER:x-user-id}"
+
+---
+# Wasm Plugin for custom load balancing logic
+apiVersion: extensions.istio.io/v1alpha1
+kind: WasmPlugin
+metadata:
+  name: custom-load-balancer
+  namespace: laser-engraving
+spec:
+  selector:
+    matchLabels:
+      app: backend
+  url: oci://ghcr.io/laser-engraving/custom-lb:latest
+  phase: AUTHN
+  pluginConfig:
+    algorithm: "weighted_response_time"
+    weights:
+      response_time_weight: 0.7
+      cpu_utilization_weight: 0.2
+      connection_count_weight: 0.1
+    health_check_interval: 10s
+    failure_threshold: 3
+
+---
+# Network Policy for additional security
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: laser-engraving-network-policy
+  namespace: laser-engraving
+spec:
+  podSelector: {}
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          name: istio-system
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          name: laser-engraving
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          name: laser-engraving
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          name: istio-system
+  - to: []  # Allow external traffic
+    ports:
+    - protocol: TCP
+      port: 443
+    - protocol: TCP
+      port: 80

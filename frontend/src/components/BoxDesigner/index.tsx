@@ -10,6 +10,7 @@ import { BoxPreview } from './preview/BoxPreview';
 import { useBoxDesigner } from '@/stores/box-designer-store';
 import { useAccessibility, useFocusManagement, useReducedMotion } from '@/hooks/use-accessibility';
 import { cn } from '@/lib/utils';
+import { AdvancedBoxDesigner } from '@/components/AdvancedBoxDesigner';
 
 interface BoxDesignerProps {
   className?: string;
@@ -224,6 +225,28 @@ export function BoxDesigner({
           Export your validated box design as SVG for laser cutting
         </p>
       </div>
+
+      {/* Advanced Features Integration */}
+      {currentDesign && (
+        <div className="advanced-features-section mt-8">
+          <AdvancedBoxDesigner
+            baseDesign={currentDesign}
+            onDesignChange={(advancedDesign) => {
+              // Update the current design with advanced features
+              if (onDesignChange) {
+                onDesignChange(advancedDesign);
+              }
+            }}
+            onExport={(advancedDesign) => {
+              // Handle advanced export
+              if (onExport) {
+                onExport(advancedDesign);
+              }
+            }}
+            className="border-t pt-8"
+          />
+        </div>
+      )}
     </div>
   );
 }

@@ -1,0 +1,869 @@
+# Comprehensive System Health Monitoring
+# End-to-end health checks and system diagnostics
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: health-monitor-config
+  namespace: laser-engraving
+data:
+  health-monitor.py: |
+    #!/usr/bin/env python3
+    """
+    Comprehensive health monitoring system for laser engraving infrastructure.
+    """
+    import asyncio
+    import aiohttp
+    import json
+    import time
+    import logging
+    import subprocess
+    import psutil
+    from datetime import datetime, timedelta
+    from typing import Dict, List, Any, Optional
+    from dataclasses import dataclass
+    import yaml
+    import socket
+    from kubernetes import client, config
+
+    logging.basicConfig(level=logging.INFO)
+    logger = logging.getLogger(__name__)
+
+    @dataclass
+    class HealthCheck:
+        name: str
+        status: str  # healthy, unhealthy, unknown
+        response_time: float
+        timestamp: datetime
+        details: Dict[str, Any]
+        error: Optional[str] = None
+
+    class SystemHealthMonitor:
+        def __init__(self):
+            config.load_incluster_config()
+            self.k8s_core = client.CoreV1Api()
+            self.k8s_apps = client.AppsV1Api()
+
+            with open('/config/health-config.yaml') as f:
+                self.config = yaml.safe_load(f)
+
+            self.health_history = []
+            self.session = None
+
+        async def __aenter__(self):
+            self.session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30))
+            return self
+
+        async def __aexit__(self, exc_type, exc_val, exc_tb):
+            if self.session:
+                await self.session.close()
+
+        async def check_http_endpoint(self, name: str, url: str, expected_status: int = 200) -> HealthCheck:
+            """Check HTTP endpoint health."""
+            start_time = time.time()
+
+            try:
+                async with self.session.get(url) as response:
+                    response_time = time.time() - start_time
+                    status = "healthy" if response.status == expected_status else "unhealthy"
+
+                    details = {
+                        "status_code": response.status,
+                        "headers": dict(response.headers),
+                        "url": url
+                    }
+
+                    if response.status != expected_status:
+                        error = f"Expected status {expected_status}, got {response.status}"
+                    else:
+                        error = None
+
+                    return HealthCheck(
+                        name=name,
+                        status=status,
+                        response_time=response_time,
+                        timestamp=datetime.utcnow(),
+                        details=details,
+                        error=error
+                    )
+
+            except Exception as e:
+                response_time = time.time() - start_time
+                return HealthCheck(
+                    name=name,
+                    status="unhealthy",
+                    response_time=response_time,
+                    timestamp=datetime.utcnow(),
+                    details={"url": url},
+                    error=str(e)
+                )
+
+        async def check_database_connection(self, name: str, connection_string: str) -> HealthCheck:
+            """Check database connection health."""
+            start_time = time.time()
+
+            try:
+                # For PostgreSQL, we'll use a simple connection test
+                import asyncpg
+                conn = await asyncpg.connect(connection_string)
+
+                # Test with a simple query
+                result = await conn.fetchval("SELECT 1")
+                await conn.close()
+
+                response_time = time.time() - start_time
+
+                return HealthCheck(
+                    name=name,
+                    status="healthy" if result == 1 else "unhealthy",
+                    response_time=response_time,
+                    timestamp=datetime.utcnow(),
+                    details={
+                        "connection_string": connection_string.replace(connection_string.split('@')[0].split('//')[1], "****"),
+                        "query_result": result
+                    }
+                )
+
+            except Exception as e:
+                response_time = time.time() - start_time
+                return HealthCheck(
+                    name=name,
+                    status="unhealthy",
+                    response_time=response_time,
+                    timestamp=datetime.utcnow(),
+                    details={"connection_string": "hidden"},
+                    error=str(e)
+                )
+
+        async def check_redis_connection(self, name: str, redis_url: str) -> HealthCheck:
+            """Check Redis connection health."""
+            start_time = time.time()
+
+            try:
+                import aioredis
+                redis = aioredis.from_url(redis_url)
+
+                # Test with ping
+                pong = await redis.ping()
+                await redis.close()
+
+                response_time = time.time() - start_time
+
+                return HealthCheck(
+                    name=name,
+                    status="healthy" if pong else "unhealthy",
+                    response_time=response_time,
+                    timestamp=datetime.utcnow(),
+                    details={
+                        "redis_url": redis_url.replace(redis_url.split('@')[0] if '@' in redis_url else '', "****"),
+                        "ping_response": pong
+                    }
+                )
+
+            except Exception as e:
+                response_time = time.time() - start_time
+                return HealthCheck(
+                    name=name,
+                    status="unhealthy",
+                    response_time=response_time,
+                    timestamp=datetime.utcnow(),
+                    details={"redis_url": "hidden"},
+                    error=str(e)
+                )
+
+        async def check_kubernetes_pods(self) -> HealthCheck:
+            """Check Kubernetes pods health."""
+            start_time = time.time()
+
+            try:
+                pods = self.k8s_core.list_namespaced_pod(namespace="laser-engraving")
+                total_pods = len(pods.items)
+                healthy_pods = 0
+                unhealthy_pods = []
+
+                for pod in pods.items:
+                    if pod.status.phase == "Running":
+                        # Check if all containers are ready
+                        if pod.status.container_statuses:
+                            all_ready = all(container.ready for container in pod.status.container_statuses)
+                            if all_ready:
+                                healthy_pods += 1
+                            else:
+                                unhealthy_pods.append({
+                                    "name": pod.metadata.name,
+                                    "phase": pod.status.phase,
+                                    "reason": "containers_not_ready"
+                                })
+                        else:
+                            unhealthy_pods.append({
+                                "name": pod.metadata.name,
+                                "phase": pod.status.phase,
+                                "reason": "no_container_status"
+                            })
+                    else:
+                        unhealthy_pods.append({
+                            "name": pod.metadata.name,
+                            "phase": pod.status.phase,
+                            "reason": pod.status.phase.lower()
+                        })
+
+                response_time = time.time() - start_time
+                health_ratio = healthy_pods / total_pods if total_pods > 0 else 0
+
+                status = "healthy" if health_ratio >= 0.8 else "unhealthy"
+
+                return HealthCheck(
+                    name="kubernetes_pods",
+                    status=status,
+                    response_time=response_time,
+                    timestamp=datetime.utcnow(),
+                    details={
+                        "total_pods": total_pods,
+                        "healthy_pods": healthy_pods,
+                        "health_ratio": health_ratio,
+                        "unhealthy_pods": unhealthy_pods[:5]  # Show first 5 unhealthy pods
+                    }
+                )
+
+            except Exception as e:
+                response_time = time.time() - start_time
+                return HealthCheck(
+                    name="kubernetes_pods",
+                    status="unhealthy",
+                    response_time=response_time,
+                    timestamp=datetime.utcnow(),
+                    details={},
+                    error=str(e)
+                )
+
+        async def check_disk_space(self) -> HealthCheck:
+            """Check disk space health."""
+            start_time = time.time()
+
+            try:
+                disk_usage = psutil.disk_usage('/')
+                used_percent = (disk_usage.used / disk_usage.total) * 100
+
+                status = "healthy"
+                if used_percent > 90:
+                    status = "unhealthy"
+                elif used_percent > 80:
+                    status = "warning"
+
+                response_time = time.time() - start_time
+
+                return HealthCheck(
+                    name="disk_space",
+                    status=status,
+                    response_time=response_time,
+                    timestamp=datetime.utcnow(),
+                    details={
+                        "total_gb": round(disk_usage.total / (1024**3), 2),
+                        "used_gb": round(disk_usage.used / (1024**3), 2),
+                        "free_gb": round(disk_usage.free / (1024**3), 2),
+                        "used_percent": round(used_percent, 2)
+                    }
+                )
+
+            except Exception as e:
+                response_time = time.time() - start_time
+                return HealthCheck(
+                    name="disk_space",
+                    status="unhealthy",
+                    response_time=response_time,
+                    timestamp=datetime.utcnow(),
+                    details={},
+                    error=str(e)
+                )
+
+        async def check_memory_usage(self) -> HealthCheck:
+            """Check memory usage health."""
+            start_time = time.time()
+
+            try:
+                memory = psutil.virtual_memory()
+                used_percent = memory.percent
+
+                status = "healthy"
+                if used_percent > 95:
+                    status = "unhealthy"
+                elif used_percent > 85:
+                    status = "warning"
+
+                response_time = time.time() - start_time
+
+                return HealthCheck(
+                    name="memory_usage",
+                    status=status,
+                    response_time=response_time,
+                    timestamp=datetime.utcnow(),
+                    details={
+                        "total_gb": round(memory.total / (1024**3), 2),
+                        "used_gb": round(memory.used / (1024**3), 2),
+                        "available_gb": round(memory.available / (1024**3), 2),
+                        "used_percent": round(used_percent, 2)
+                    }
+                )
+
+            except Exception as e:
+                response_time = time.time() - start_time
+                return HealthCheck(
+                    name="memory_usage",
+                    status="unhealthy",
+                    response_time=response_time,
+                    timestamp=datetime.utcnow(),
+                    details={},
+                    error=str(e)
+                )
+
+        async def check_network_connectivity(self, name: str, host: str, port: int) -> HealthCheck:
+            """Check network connectivity health."""
+            start_time = time.time()
+
+            try:
+                sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                sock.settimeout(10)
+                result = sock.connect_ex((host, port))
+                sock.close()
+
+                response_time = time.time() - start_time
+                status = "healthy" if result == 0 else "unhealthy"
+
+                return HealthCheck(
+                    name=name,
+                    status=status,
+                    response_time=response_time,
+                    timestamp=datetime.utcnow(),
+                    details={
+                        "host": host,
+                        "port": port,
+                        "connection_result": result
+                    },
+                    error=None if result == 0 else f"Connection failed with code {result}"
+                )
+
+            except Exception as e:
+                response_time = time.time() - start_time
+                return HealthCheck(
+                    name=name,
+                    status="unhealthy",
+                    response_time=response_time,
+                    timestamp=datetime.utcnow(),
+                    details={"host": host, "port": port},
+                    error=str(e)
+                )
+
+        async def check_ssl_certificates(self, name: str, hostname: str) -> HealthCheck:
+            """Check SSL certificate health."""
+            start_time = time.time()
+
+            try:
+                import ssl
+                import datetime as dt
+
+                context = ssl.create_default_context()
+                sock = socket.create_connection((hostname, 443), timeout=10)
+                ssock = context.wrap_socket(sock, server_hostname=hostname)
+
+                cert = ssock.getpeercert()
+                ssock.close()
+
+                # Parse expiration date
+                not_after = dt.datetime.strptime(cert['notAfter'], '%b %d %H:%M:%S %Y %Z')
+                days_until_expiry = (not_after - dt.datetime.utcnow()).days
+
+                response_time = time.time() - start_time
+
+                status = "healthy"
+                if days_until_expiry < 7:
+                    status = "unhealthy"
+                elif days_until_expiry < 30:
+                    status = "warning"
+
+                return HealthCheck(
+                    name=name,
+                    status=status,
+                    response_time=response_time,
+                    timestamp=datetime.utcnow(),
+                    details={
+                        "hostname": hostname,
+                        "issuer": cert.get('issuer', []),
+                        "subject": cert.get('subject', []),
+                        "not_after": cert['notAfter'],
+                        "days_until_expiry": days_until_expiry
+                    },
+                    error=None if status == "healthy" else f"Certificate expires in {days_until_expiry} days"
+                )
+
+            except Exception as e:
+                response_time = time.time() - start_time
+                return HealthCheck(
+                    name=name,
+                    status="unhealthy",
+                    response_time=response_time,
+                    timestamp=datetime.utcnow(),
+                    details={"hostname": hostname},
+                    error=str(e)
+                )
+
+        async def run_health_checks(self) -> List[HealthCheck]:
+            """Run all configured health checks."""
+            logger.info("Running comprehensive health checks")
+
+            health_checks = []
+
+            # HTTP endpoint checks
+            endpoints = self.config.get('endpoints', [])
+            for endpoint in endpoints:
+                check = await self.check_http_endpoint(
+                    endpoint['name'], endpoint['url'], endpoint.get('expected_status', 200)
+                )
+                health_checks.append(check)
+
+            # Database checks
+            databases = self.config.get('databases', [])
+            for db in databases:
+                if db['type'] == 'postgresql':
+                    check = await self.check_database_connection(db['name'], db['connection_string'])
+                    health_checks.append(check)
+
+            # Redis checks
+            redis_instances = self.config.get('redis', [])
+            for redis in redis_instances:
+                check = await self.check_redis_connection(redis['name'], redis['url'])
+                health_checks.append(check)
+
+            # System resource checks
+            health_checks.append(await self.check_disk_space())
+            health_checks.append(await self.check_memory_usage())
+
+            # Network connectivity checks
+            network_checks = self.config.get('network', [])
+            for net in network_checks:
+                check = await self.check_network_connectivity(net['name'], net['host'], net['port'])
+                health_checks.append(check)
+
+            # SSL certificate checks
+            ssl_checks = self.config.get('ssl_certificates', [])
+            for ssl_config in ssl_checks:
+                check = await self.check_ssl_certificates(ssl_config['name'], ssl_config['hostname'])
+                health_checks.append(check)
+
+            # Kubernetes checks
+            health_checks.append(await self.check_kubernetes_pods())
+
+            return health_checks
+
+        def generate_health_report(self, health_checks: List[HealthCheck]) -> Dict[str, Any]:
+            """Generate comprehensive health report."""
+            total_checks = len(health_checks)
+            healthy_checks = len([c for c in health_checks if c.status == "healthy"])
+            unhealthy_checks = [c for c in health_checks if c.status == "unhealthy"]
+
+            overall_status = "healthy"
+            if len(unhealthy_checks) > 0:
+                overall_status = "unhealthy"
+            elif len([c for c in health_checks if c.status == "warning"]) > 0:
+                overall_status = "warning"
+
+            report = {
+                "timestamp": datetime.utcnow().isoformat(),
+                "overall_status": overall_status,
+                "summary": {
+                    "total_checks": total_checks,
+                    "healthy": healthy_checks,
+                    "unhealthy": len(unhealthy_checks),
+                    "warning": len([c for c in health_checks if c.status == "warning"]),
+                    "health_percentage": round((healthy_checks / total_checks) * 100, 2) if total_checks > 0 else 0
+                },
+                "checks": [
+                    {
+                        "name": check.name,
+                        "status": check.status,
+                        "response_time": round(check.response_time, 3),
+                        "timestamp": check.timestamp.isoformat(),
+                        "details": check.details,
+                        "error": check.error
+                    }
+                    for check in health_checks
+                ],
+                "critical_issues": [
+                    {
+                        "name": check.name,
+                        "error": check.error,
+                        "details": check.details
+                    }
+                    for check in unhealthy_checks
+                ]
+            }
+
+            return report
+
+        async def send_alerts(self, report: Dict[str, Any]):
+            """Send alerts for critical health issues."""
+            if report["overall_status"] == "unhealthy":
+                critical_issues = report["critical_issues"]
+
+                for issue in critical_issues:
+                    logger.error(f"CRITICAL HEALTH ISSUE: {issue['name']} - {issue['error']}")
+
+                # Send to alerting system (webhook, email, etc.)
+                alert_payload = {
+                    "alert": "system_health_critical",
+                    "severity": "critical",
+                    "message": f"System health check failed. {len(critical_issues)} critical issues found.",
+                    "details": critical_issues,
+                    "timestamp": report["timestamp"]
+                }
+
+                try:
+                    async with self.session.post(
+                        self.config.get('alert_webhook', 'http://alertmanager:9093/api/v1/alerts'),
+                        json=[alert_payload]
+                    ) as response:
+                        if response.status == 200:
+                            logger.info("Health alert sent successfully")
+                        else:
+                            logger.error(f"Failed to send health alert: {response.status}")
+                except Exception as e:
+                    logger.error(f"Error sending health alert: {e}")
+
+        async def run_monitoring_cycle(self):
+            """Run one complete monitoring cycle."""
+            health_checks = await self.run_health_checks()
+            report = self.generate_health_report(health_checks)
+
+            # Store in history
+            self.health_history.append(report)
+
+            # Keep only last 100 reports
+            if len(self.health_history) > 100:
+                self.health_history = self.health_history[-100:]
+
+            # Save report
+            timestamp = int(time.time())
+            with open(f'/reports/health_report_{timestamp}.json', 'w') as f:
+                json.dump(report, f, indent=2)
+
+            # Send alerts if needed
+            await self.send_alerts(report)
+
+            # Log summary
+            summary = report['summary']
+            logger.info(
+                f"Health check completed: {summary['healthy']}/{summary['total_checks']} healthy "
+                f"({summary['health_percentage']}%)"
+            )
+
+            return report
+
+        async def run(self):
+            """Main monitoring loop."""
+            logger.info("Health monitoring started")
+
+            while True:
+                try:
+                    await self.run_monitoring_cycle()
+                    await asyncio.sleep(self.config.get('check_interval', 300))  # Default 5 minutes
+                except Exception as e:
+                    logger.error(f"Error in health monitoring cycle: {e}")
+                    await asyncio.sleep(60)  # Wait 1 minute on error
+
+    async def main():
+        async with SystemHealthMonitor() as monitor:
+            await monitor.run()
+
+    if __name__ == '__main__':
+        asyncio.run(main())
+
+  health-config.yaml: |
+    # Health monitoring configuration
+    check_interval: 300  # 5 minutes
+
+    endpoints:
+      - name: "backend_api"
+        url: "http://backend-service:8000/api/health"
+        expected_status: 200
+      - name: "frontend_app"
+        url: "http://frontend-service:3000/api/health"
+        expected_status: 200
+      - name: "prometheus"
+        url: "http://prometheus:9090/-/healthy"
+        expected_status: 200
+      - name: "grafana"
+        url: "http://grafana:3000/api/health"
+        expected_status: 200
+
+    databases:
+      - name: "main_database"
+        type: "postgresql"
+        connection_string: "postgresql://user:password@postgres:5432/laser_engraving"
+
+    redis:
+      - name: "cache_redis"
+        url: "redis://redis:6379"
+
+    network:
+      - name: "database_connection"
+        host: "postgres"
+        port: 5432
+      - name: "redis_connection"
+        host: "redis"
+        port: 6379
+
+    ssl_certificates:
+      - name: "main_domain"
+        hostname: "laser-engraving.example.com"
+
+    alert_webhook: "http://alertmanager:9093/api/v1/alerts"
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: health-monitor
+  namespace: laser-engraving
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: health-monitor
+  template:
+    metadata:
+      labels:
+        app: health-monitor
+    spec:
+      serviceAccountName: health-monitor
+      containers:
+      - name: health-monitor
+        image: python:3.11-slim
+        command:
+        - /bin/bash
+        - -c
+        - |
+          pip install aiohttp psutil pyyaml kubernetes asyncpg aioredis
+          python /scripts/health-monitor.py
+        volumeMounts:
+        - name: scripts
+          mountPath: /scripts
+        - name: config
+          mountPath: /config
+        - name: reports
+          mountPath: /reports
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: 200m
+            memory: 512Mi
+        livenessProbe:
+          exec:
+            command:
+            - python
+            - -c
+            - "import os; exit(0 if os.path.exists('/reports') else 1)"
+          initialDelaySeconds: 60
+          periodSeconds: 60
+        readinessProbe:
+          exec:
+            command:
+            - python
+            - -c
+            - "import os; exit(0 if os.path.exists('/reports') else 1)"
+          initialDelaySeconds: 30
+          periodSeconds: 30
+
+      volumes:
+      - name: scripts
+        configMap:
+          name: health-monitor-config
+          items:
+          - key: health-monitor.py
+            path: health-monitor.py
+      - name: config
+        configMap:
+          name: health-monitor-config
+          items:
+          - key: health-config.yaml
+            path: health-config.yaml
+      - name: reports
+        persistentVolumeClaim:
+          claimName: health-reports-pvc
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: health-reports-pvc
+  namespace: laser-engraving
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: health-monitor
+  namespace: laser-engraving
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: health-monitor
+rules:
+- apiGroups: [""]
+  resources: ["pods", "nodes", "services"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["apps"]
+  resources: ["deployments", "replicasets"]
+  verbs: ["get", "list"]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: health-monitor
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: health-monitor
+subjects:
+- kind: ServiceAccount
+  name: health-monitor
+  namespace: laser-engraving
+
+---
+# Health check API service
+apiVersion: v1
+kind: Service
+metadata:
+  name: health-monitor-api
+  namespace: laser-engraving
+spec:
+  selector:
+    app: health-monitor-api
+  ports:
+  - port: 8080
+    targetPort: 8080
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: health-monitor-api
+  namespace: laser-engraving
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: health-monitor-api
+  template:
+    metadata:
+      labels:
+        app: health-monitor-api
+    spec:
+      containers:
+      - name: api
+        image: python:3.11-slim
+        command:
+        - /bin/bash
+        - -c
+        - |
+          pip install fastapi uvicorn
+          cat > /tmp/health_api.py << 'EOF'
+          from fastapi import FastAPI, HTTPException
+          from fastapi.responses import JSONResponse
+          import json
+          import glob
+          import os
+          from datetime import datetime, timedelta
+
+          app = FastAPI(title="Health Monitor API")
+
+          @app.get("/health")
+          async def health():
+              return {"status": "healthy", "timestamp": datetime.utcnow().isoformat()}
+
+          @app.get("/health/latest")
+          async def latest_health_report():
+              try:
+                  report_files = glob.glob('/reports/health_report_*.json')
+                  if not report_files:
+                      raise HTTPException(status_code=404, detail="No health reports found")
+
+                  latest_file = max(report_files, key=os.path.getctime)
+                  with open(latest_file, 'r') as f:
+                      report = json.load(f)
+
+                  return report
+              except Exception as e:
+                  raise HTTPException(status_code=500, detail=str(e))
+
+          @app.get("/health/history")
+          async def health_history(hours: int = 24):
+              try:
+                  report_files = glob.glob('/reports/health_report_*.json')
+                  cutoff_time = datetime.utcnow() - timedelta(hours=hours)
+
+                  recent_reports = []
+                  for file in sorted(report_files, key=os.path.getctime, reverse=True)[:100]:
+                      with open(file, 'r') as f:
+                          report = json.load(f)
+                          report_time = datetime.fromisoformat(report['timestamp'].replace('Z', '+00:00'))
+                          if report_time >= cutoff_time:
+                              recent_reports.append(report)
+
+                  return {"reports": recent_reports, "count": len(recent_reports)}
+              except Exception as e:
+                  raise HTTPException(status_code=500, detail=str(e))
+
+          @app.get("/health/summary")
+          async def health_summary():
+              try:
+                  report_files = glob.glob('/reports/health_report_*.json')
+                  if not report_files:
+                      return {"status": "no_data"}
+
+                  latest_file = max(report_files, key=os.path.getctime)
+                  with open(latest_file, 'r') as f:
+                      latest_report = json.load(f)
+
+                  return {
+                      "overall_status": latest_report["overall_status"],
+                      "summary": latest_report["summary"],
+                      "last_updated": latest_report["timestamp"],
+                      "critical_issues": len(latest_report["critical_issues"])
+                  }
+              except Exception as e:
+                  raise HTTPException(status_code=500, detail=str(e))
+
+          if __name__ == "__main__":
+              import uvicorn
+              uvicorn.run(app, host="0.0.0.0", port=8080)
+          EOF
+
+          python /tmp/health_api.py
+        ports:
+        - containerPort: 8080
+        volumeMounts:
+        - name: reports
+          mountPath: /reports
+          readOnly: true
+        resources:
+          requests:
+            cpu: 50m
+            memory: 128Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi
+
+      volumes:
+      - name: reports
+        persistentVolumeClaim:
+          claimName: health-reports-pvc

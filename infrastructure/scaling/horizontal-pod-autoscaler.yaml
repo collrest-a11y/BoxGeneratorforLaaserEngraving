@@ -1,0 +1,506 @@
+# Horizontal Pod Autoscaler Configuration
+# Advanced auto-scaling based on multiple metrics for optimal performance
+
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: backend-hpa-advanced
+  namespace: laser-engraving
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: backend
+  minReplicas: 2
+  maxReplicas: 20
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300  # 5 minutes
+      policies:
+      - type: Percent
+        value: 50
+        periodSeconds: 60  # Scale down max 50% of pods per minute
+      - type: Pods
+        value: 2
+        periodSeconds: 60  # Scale down max 2 pods per minute
+      selectPolicy: Min
+    scaleUp:
+      stabilizationWindowSeconds: 60   # 1 minute
+      policies:
+      - type: Percent
+        value: 100
+        periodSeconds: 15  # Scale up max 100% of pods every 15 seconds
+      - type: Pods
+        value: 4
+        periodSeconds: 15  # Scale up max 4 pods every 15 seconds
+      selectPolicy: Max
+  metrics:
+  # CPU-based scaling
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 70
+  # Memory-based scaling
+  - type: Resource
+    resource:
+      name: memory
+      target:
+        type: Utilization
+        averageUtilization: 80
+  # Custom metrics from Prometheus
+  - type: Pods
+    pods:
+      metric:
+        name: http_request_duration_seconds_p95
+      target:
+        type: AverageValue
+        averageValue: "1"  # Scale up if 95th percentile > 1s
+  - type: Pods
+    pods:
+      metric:
+        name: http_requests_per_second
+      target:
+        type: AverageValue
+        averageValue: "100"  # Scale up if RPS > 100 per pod
+
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: frontend-hpa
+  namespace: laser-engraving
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: frontend
+  minReplicas: 2
+  maxReplicas: 10
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+      - type: Percent
+        value: 30
+        periodSeconds: 60
+      selectPolicy: Min
+    scaleUp:
+      stabilizationWindowSeconds: 60
+      policies:
+      - type: Percent
+        value: 50
+        periodSeconds: 15
+      selectPolicy: Max
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 60
+  - type: Resource
+    resource:
+      name: memory
+      target:
+        type: Utilization
+        averageUtilization: 70
+
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: image-processor-hpa
+  namespace: laser-engraving
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: image-processor
+  minReplicas: 1
+  maxReplicas: 15
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 600  # 10 minutes for image processing
+      policies:
+      - type: Pods
+        value: 1
+        periodSeconds: 120  # Scale down 1 pod every 2 minutes
+      selectPolicy: Min
+    scaleUp:
+      stabilizationWindowSeconds: 30
+      policies:
+      - type: Pods
+        value: 3
+        periodSeconds: 30   # Scale up 3 pods every 30 seconds
+      selectPolicy: Max
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 75
+  - type: Pods
+    pods:
+      metric:
+        name: image_processing_queue_size
+      target:
+        type: AverageValue
+        averageValue: "10"  # Scale up if queue > 10 items per pod
+
+---
+# Vertical Pod Autoscaler for resource optimization
+apiVersion: autoscaling.k8s.io/v1
+kind: VerticalPodAutoscaler
+metadata:
+  name: backend-vpa
+  namespace: laser-engraving
+spec:
+  targetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: backend
+  updatePolicy:
+    updateMode: "Auto"  # Automatically apply recommendations
+  resourcePolicy:
+    containerPolicies:
+    - containerName: backend
+      minAllowed:
+        cpu: 100m
+        memory: 128Mi
+      maxAllowed:
+        cpu: 2000m
+        memory: 4Gi
+      controlledResources: ["cpu", "memory"]
+      controlledValues: RequestsAndLimits
+
+---
+apiVersion: autoscaling.k8s.io/v1
+kind: VerticalPodAutoscaler
+metadata:
+  name: frontend-vpa
+  namespace: laser-engraving
+spec:
+  targetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: frontend
+  updatePolicy:
+    updateMode: "Auto"
+  resourcePolicy:
+    containerPolicies:
+    - containerName: frontend
+      minAllowed:
+        cpu: 50m
+        memory: 64Mi
+      maxAllowed:
+        cpu: 1000m
+        memory: 2Gi
+      controlledResources: ["cpu", "memory"]
+
+---
+# Pod Disruption Budget for availability during scaling
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: backend-pdb
+  namespace: laser-engraving
+spec:
+  minAvailable: 2  # Always keep at least 2 backends running
+  selector:
+    matchLabels:
+      app: backend
+
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: frontend-pdb
+  namespace: laser-engraving
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: frontend
+
+---
+# Custom Resource for Advanced Scaling Logic
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: scaling-policies
+  namespace: laser-engraving
+data:
+  scaling-rules.yaml: |
+    rules:
+      - name: "peak-hours-scaling"
+        schedule: "0 8-18 * * MON-FRI"  # Business hours
+        replicas:
+          backend:
+            min: 5
+            max: 30
+          frontend:
+            min: 3
+            max: 15
+
+      - name: "off-hours-scaling"
+        schedule: "0 19-7 * * *"  # Off hours
+        replicas:
+          backend:
+            min: 2
+            max: 10
+          frontend:
+            min: 2
+            max: 5
+
+      - name: "weekend-scaling"
+        schedule: "0 * * * SAT,SUN"  # Weekends
+        replicas:
+          backend:
+            min: 1
+            max: 8
+          frontend:
+            min: 1
+            max: 4
+
+    thresholds:
+      cpu_scale_up: 70
+      cpu_scale_down: 30
+      memory_scale_up: 80
+      memory_scale_down: 40
+      response_time_threshold: 2.0  # seconds
+      error_rate_threshold: 0.05    # 5%
+      queue_threshold: 50           # items
+
+---
+# KEDA ScaledObject for event-driven autoscaling
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: image-processor-scaledobject
+  namespace: laser-engraving
+spec:
+  scaleTargetRef:
+    name: image-processor
+  pollingInterval: 15  # Check every 15 seconds
+  cooldownPeriod: 300  # Wait 5 minutes before scaling down
+  minReplicaCount: 1
+  maxReplicaCount: 20
+  triggers:
+  # Redis queue-based scaling
+  - type: redis
+    metadata:
+      address: redis:6379
+      listName: image_processing_queue
+      listLength: "5"  # Scale up when queue > 5 items
+      connectionFromEnv: REDIS_CONNECTION
+  # Prometheus metric-based scaling
+  - type: prometheus
+    metadata:
+      serverAddress: http://prometheus:9090
+      metricName: image_processing_queue_pending
+      threshold: "10"
+      query: sum(image_processing_queue_pending)
+
+---
+# Custom autoscaling controller deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: custom-autoscaler
+  namespace: laser-engraving
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: custom-autoscaler
+  template:
+    metadata:
+      labels:
+        app: custom-autoscaler
+    spec:
+      containers:
+      - name: autoscaler
+        image: python:3.11-slim
+        command:
+        - /bin/bash
+        - -c
+        - |
+          pip install kubernetes prometheus-api-client schedule
+          cat > /tmp/autoscaler.py << 'EOF'
+          #!/usr/bin/env python3
+          import time
+          import schedule
+          import yaml
+          from kubernetes import client, config
+          from prometheus_api_client import PrometheusConnect
+          import logging
+
+          logging.basicConfig(level=logging.INFO)
+          logger = logging.getLogger(__name__)
+
+          class CustomAutoscaler:
+              def __init__(self):
+                  config.load_incluster_config()
+                  self.k8s_apps = client.AppsV1Api()
+                  self.k8s_autoscaling = client.AutoscalingV2Api()
+                  self.prometheus = PrometheusConnect(url="http://prometheus:9090")
+
+                  # Load scaling policies
+                  with open('/config/scaling-rules.yaml') as f:
+                      self.policies = yaml.safe_load(f)
+
+              def apply_scheduled_scaling(self):
+                  """Apply time-based scaling policies."""
+                  logger.info("Checking scheduled scaling policies")
+
+                  current_time = time.strftime("%H")
+                  current_day = time.strftime("%a").upper()
+
+                  # Determine which policy to apply
+                  policy = None
+                  if current_day in ['SAT', 'SUN']:
+                      policy = 'weekend-scaling'
+                  elif 8 <= int(current_time) <= 18:
+                      policy = 'peak-hours-scaling'
+                  else:
+                      policy = 'off-hours-scaling'
+
+                  if policy:
+                      self.apply_policy(policy)
+
+              def apply_policy(self, policy_name):
+                  """Apply a specific scaling policy."""
+                  policy = next((p for p in self.policies['rules'] if p['name'] == policy_name), None)
+                  if not policy:
+                      return
+
+                  logger.info(f"Applying policy: {policy_name}")
+
+                  for service, limits in policy['replicas'].items():
+                      try:
+                          # Update HPA with new limits
+                          hpa_name = f"{service}-hpa"
+                          hpa = self.k8s_autoscaling.read_namespaced_horizontal_pod_autoscaler(
+                              hpa_name, "laser-engraving"
+                          )
+
+                          hpa.spec.min_replicas = limits['min']
+                          hpa.spec.max_replicas = limits['max']
+
+                          self.k8s_autoscaling.patch_namespaced_horizontal_pod_autoscaler(
+                              hpa_name, "laser-engraving", hpa
+                          )
+
+                          logger.info(f"Updated {hpa_name}: min={limits['min']}, max={limits['max']}")
+
+                      except Exception as e:
+                          logger.error(f"Error updating {service} HPA: {e}")
+
+              def check_performance_metrics(self):
+                  """Check performance metrics and trigger scaling if needed."""
+                  logger.info("Checking performance metrics")
+
+                  # Check response time
+                  response_time_query = 'histogram_quantile(0.95, rate(http_request_duration_seconds_bucket[5m]))'
+                  result = self.prometheus.custom_query(response_time_query)
+
+                  if result and len(result) > 0:
+                      response_time = float(result[0]['value'][1])
+                      threshold = self.policies['thresholds']['response_time_threshold']
+
+                      if response_time > threshold:
+                          logger.warning(f"High response time detected: {response_time}s > {threshold}s")
+                          self.trigger_scale_up('backend', 'performance')
+
+              def trigger_scale_up(self, service, reason):
+                  """Trigger immediate scale up for a service."""
+                  logger.info(f"Triggering scale up for {service} due to {reason}")
+
+                  try:
+                      deployment = self.k8s_apps.read_namespaced_deployment(service, "laser-engraving")
+                      current_replicas = deployment.spec.replicas or 1
+                      new_replicas = min(current_replicas + 2, 20)  # Scale up by 2, max 20
+
+                      deployment.spec.replicas = new_replicas
+                      self.k8s_apps.patch_namespaced_deployment(
+                          service, "laser-engraving", deployment
+                      )
+
+                      logger.info(f"Scaled {service} from {current_replicas} to {new_replicas}")
+
+                  except Exception as e:
+                      logger.error(f"Error scaling {service}: {e}")
+
+              def run(self):
+                  """Main execution loop."""
+                  schedule.every(5).minutes.do(self.apply_scheduled_scaling)
+                  schedule.every(1).minutes.do(self.check_performance_metrics)
+
+                  logger.info("Custom autoscaler started")
+
+                  while True:
+                      schedule.run_pending()
+                      time.sleep(30)
+
+          if __name__ == '__main__':
+              autoscaler = CustomAutoscaler()
+              autoscaler.run()
+          EOF
+
+          python3 /tmp/autoscaler.py
+
+        volumeMounts:
+        - name: config
+          mountPath: /config
+
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi
+
+      volumes:
+      - name: config
+        configMap:
+          name: scaling-policies
+
+      serviceAccountName: custom-autoscaler
+
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: custom-autoscaler
+  namespace: laser-engraving
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: custom-autoscaler
+rules:
+- apiGroups: ["apps"]
+  resources: ["deployments"]
+  verbs: ["get", "list", "patch", "update"]
+- apiGroups: ["autoscaling"]
+  resources: ["horizontalpodautoscalers"]
+  verbs: ["get", "list", "patch", "update"]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: custom-autoscaler
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: custom-autoscaler
+subjects:
+- kind: ServiceAccount
+  name: custom-autoscaler
+  namespace: laser-engraving

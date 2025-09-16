@@ -1,0 +1,347 @@
+# AlertManager Configuration for Performance Monitoring
+# Handles alert routing, grouping, and notifications
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alertmanager-config
+  namespace: laser-engraving
+data:
+  alertmanager.yml: |
+    global:
+      smtp_smarthost: 'smtp.example.com:587'
+      smtp_from: 'alerts@laser-engraving.example.com'
+      smtp_auth_username: 'alerts@laser-engraving.example.com'
+      smtp_auth_password: 'smtp-password'
+
+    route:
+      group_by: ['alertname', 'cluster', 'service']
+      group_wait: 10s
+      group_interval: 10s
+      repeat_interval: 12h
+      receiver: 'default-receiver'
+      routes:
+        - match:
+            severity: critical
+          receiver: 'critical-alerts'
+          group_wait: 0s
+          repeat_interval: 5m
+
+        - match:
+            severity: warning
+          receiver: 'warning-alerts'
+          group_wait: 30s
+          repeat_interval: 1h
+
+        - match:
+            component: database
+          receiver: 'database-alerts'
+
+        - match:
+            component: api
+          receiver: 'api-alerts'
+
+        - match:
+            component: infrastructure
+          receiver: 'infrastructure-alerts'
+
+    receivers:
+      - name: 'default-receiver'
+        email_configs:
+          - to: 'devops@laser-engraving.example.com'
+            subject: 'Alert: {{ .GroupLabels.alertname }}'
+            body: |
+              {{ range .Alerts }}
+              Alert: {{ .Annotations.summary }}
+              Description: {{ .Annotations.description }}
+              Severity: {{ .Labels.severity }}
+              Instance: {{ .Labels.instance }}
+              {{ end }}
+
+      - name: 'critical-alerts'
+        email_configs:
+          - to: 'oncall@laser-engraving.example.com'
+            subject: 'CRITICAL: {{ .GroupLabels.alertname }}'
+            body: |
+              🚨 CRITICAL ALERT 🚨
+
+              {{ range .Alerts }}
+              Alert: {{ .Annotations.summary }}
+              Description: {{ .Annotations.description }}
+              Instance: {{ .Labels.instance }}
+              Time: {{ .StartsAt }}
+              {{ end }}
+
+              Please investigate immediately.
+
+        slack_configs:
+          - api_url: 'https://hooks.slack.com/services/YOUR/SLACK/WEBHOOK'
+            channel: '#alerts-critical'
+            color: 'danger'
+            title: 'Critical Alert: {{ .GroupLabels.alertname }}'
+            text: |
+              {{ range .Alerts }}
+              *{{ .Annotations.summary }}*
+              {{ .Annotations.description }}
+              *Instance:* {{ .Labels.instance }}
+              {{ end }}
+
+        webhook_configs:
+          - url: 'http://alertmanager-webhook:8080/alerts'
+            send_resolved: true
+
+      - name: 'warning-alerts'
+        email_configs:
+          - to: 'alerts@laser-engraving.example.com'
+            subject: 'Warning: {{ .GroupLabels.alertname }}'
+            body: |
+              ⚠️ WARNING ALERT
+
+              {{ range .Alerts }}
+              Alert: {{ .Annotations.summary }}
+              Description: {{ .Annotations.description }}
+              Instance: {{ .Labels.instance }}
+              {{ end }}
+
+        slack_configs:
+          - api_url: 'https://hooks.slack.com/services/YOUR/SLACK/WEBHOOK'
+            channel: '#alerts-warnings'
+            color: 'warning'
+            title: 'Warning: {{ .GroupLabels.alertname }}'
+
+      - name: 'database-alerts'
+        email_configs:
+          - to: 'database-team@laser-engraving.example.com'
+            subject: 'Database Alert: {{ .GroupLabels.alertname }}'
+
+      - name: 'api-alerts'
+        email_configs:
+          - to: 'backend-team@laser-engraving.example.com'
+            subject: 'API Alert: {{ .GroupLabels.alertname }}'
+
+      - name: 'infrastructure-alerts'
+        email_configs:
+          - to: 'devops@laser-engraving.example.com'
+            subject: 'Infrastructure Alert: {{ .GroupLabels.alertname }}'
+
+    inhibit_rules:
+      - source_match:
+          severity: 'critical'
+        target_match:
+          severity: 'warning'
+        equal: ['alertname', 'instance']
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alertmanager
+  namespace: laser-engraving
+  labels:
+    app: alertmanager
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: alertmanager
+  template:
+    metadata:
+      labels:
+        app: alertmanager
+    spec:
+      containers:
+      - name: alertmanager
+        image: prom/alertmanager:v0.25.0
+        args:
+          - '--config.file=/etc/alertmanager/alertmanager.yml'
+          - '--storage.path=/alertmanager'
+          - '--web.external-url=https://alerts.laser-engraving.example.com'
+          - '--cluster.listen-address=0.0.0.0:9094'
+        ports:
+        - containerPort: 9093
+        - containerPort: 9094
+        volumeMounts:
+        - name: alertmanager-config
+          mountPath: /etc/alertmanager
+        - name: alertmanager-storage
+          mountPath: /alertmanager
+        resources:
+          requests:
+            memory: 128Mi
+            cpu: 100m
+          limits:
+            memory: 256Mi
+            cpu: 200m
+        readinessProbe:
+          httpGet:
+            path: /-/ready
+            port: 9093
+          initialDelaySeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /-/healthy
+            port: 9093
+          initialDelaySeconds: 30
+
+      volumes:
+      - name: alertmanager-config
+        configMap:
+          name: alertmanager-config
+      - name: alertmanager-storage
+        persistentVolumeClaim:
+          claimName: alertmanager-storage-pvc
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: alertmanager-storage-pvc
+  namespace: laser-engraving
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alertmanager
+  namespace: laser-engraving
+spec:
+  selector:
+    app: alertmanager
+  ports:
+  - name: web
+    port: 9093
+    targetPort: 9093
+  - name: cluster
+    port: 9094
+    targetPort: 9094
+  type: ClusterIP
+
+---
+# Custom webhook receiver for advanced alert processing
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alertmanager-webhook
+  namespace: laser-engraving
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: alertmanager-webhook
+  template:
+    metadata:
+      labels:
+        app: alertmanager-webhook
+    spec:
+      containers:
+      - name: webhook
+        image: prom/alertmanager:v0.25.0
+        command:
+        - /bin/sh
+        - -c
+        - |
+          cat > /tmp/webhook.py << 'EOF'
+          #!/usr/bin/env python3
+          from http.server import HTTPServer, BaseHTTPRequestHandler
+          import json
+          import logging
+          import requests
+          from datetime import datetime
+
+          logging.basicConfig(level=logging.INFO)
+          logger = logging.getLogger(__name__)
+
+          class WebhookHandler(BaseHTTPRequestHandler):
+              def do_POST(self):
+                  if self.path == '/alerts':
+                      content_length = int(self.headers['Content-Length'])
+                      post_data = self.rfile.read(content_length)
+
+                      try:
+                          alerts = json.loads(post_data.decode('utf-8'))
+                          self.process_alerts(alerts)
+
+                          self.send_response(200)
+                          self.send_header('Content-type', 'application/json')
+                          self.end_headers()
+                          self.wfile.write(b'{"status": "ok"}')
+
+                      except Exception as e:
+                          logger.error(f"Error processing alerts: {e}")
+                          self.send_response(500)
+                          self.end_headers()
+                  else:
+                      self.send_response(404)
+                      self.end_headers()
+
+              def process_alerts(self, alerts):
+                  for alert in alerts.get('alerts', []):
+                      logger.info(f"Processing alert: {alert.get('labels', {}).get('alertname')}")
+
+                      # Custom processing logic
+                      if alert.get('status') == 'firing':
+                          self.handle_firing_alert(alert)
+                      elif alert.get('status') == 'resolved':
+                          self.handle_resolved_alert(alert)
+
+              def handle_firing_alert(self, alert):
+                  # Implement custom alert handling
+                  labels = alert.get('labels', {})
+                  annotations = alert.get('annotations', {})
+
+                  # Auto-scaling triggers
+                  if labels.get('alertname') == 'HighCPUUtilization':
+                      self.trigger_autoscaling()
+
+                  # Database connection pool adjustment
+                  if labels.get('alertname') == 'HighDatabaseConnectionUtilization':
+                      self.adjust_db_connections()
+
+                  logger.info(f"Handled firing alert: {labels.get('alertname')}")
+
+              def handle_resolved_alert(self, alert):
+                  logger.info(f"Alert resolved: {alert.get('labels', {}).get('alertname')}")
+
+              def trigger_autoscaling(self):
+                  # Trigger Kubernetes HPA or custom scaling
+                  logger.info("Triggering auto-scaling")
+
+              def adjust_db_connections(self):
+                  # Adjust database connection pool
+                  logger.info("Adjusting database connections")
+
+          if __name__ == '__main__':
+              server = HTTPServer(('0.0.0.0', 8080), WebhookHandler)
+              logger.info("Webhook server starting on port 8080")
+              server.serve_forever()
+          EOF
+
+          python3 /tmp/webhook.py
+        ports:
+        - containerPort: 8080
+        resources:
+          requests:
+            memory: 64Mi
+            cpu: 50m
+          limits:
+            memory: 128Mi
+            cpu: 100m
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alertmanager-webhook
+  namespace: laser-engraving
+spec:
+  selector:
+    app: alertmanager-webhook
+  ports:
+  - port: 8080
+    targetPort: 8080

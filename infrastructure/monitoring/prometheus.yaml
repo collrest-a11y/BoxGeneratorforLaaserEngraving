@@ -1,0 +1,410 @@
+# Prometheus Configuration for Performance Monitoring
+# Comprehensive metrics collection for laser engraving suite
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  namespace: laser-engraving
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 15s
+      evaluation_interval: 15s
+      external_labels:
+        cluster: 'laser-engraving'
+        environment: 'production'
+
+    rule_files:
+      - "performance_rules.yml"
+      - "alerting_rules.yml"
+
+    alerting:
+      alertmanagers:
+        - static_configs:
+            - targets:
+              - alertmanager:9093
+
+    scrape_configs:
+      # Application metrics
+      - job_name: 'backend-api'
+        static_configs:
+          - targets: ['backend-service:8000']
+        metrics_path: '/metrics'
+        scrape_interval: 10s
+        scrape_timeout: 5s
+
+      - job_name: 'frontend-app'
+        static_configs:
+          - targets: ['frontend-service:3000']
+        metrics_path: '/api/metrics'
+        scrape_interval: 15s
+
+      # Infrastructure metrics
+      - job_name: 'nginx-exporter'
+        static_configs:
+          - targets: ['nginx-exporter:9113']
+        scrape_interval: 15s
+
+      - job_name: 'postgres-exporter'
+        static_configs:
+          - targets: ['postgres-exporter:9187']
+        scrape_interval: 30s
+
+      - job_name: 'redis-exporter'
+        static_configs:
+          - targets: ['redis-exporter:9121']
+        scrape_interval: 15s
+
+      # Kubernetes metrics
+      - job_name: 'kubernetes-apiservers'
+        kubernetes_sd_configs:
+          - role: endpoints
+        scheme: https
+        tls_config:
+          ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+        bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_namespace, __meta_kubernetes_service_name, __meta_kubernetes_endpoint_port_name]
+            action: keep
+            regex: default;kubernetes;https
+
+      - job_name: 'kubernetes-nodes'
+        kubernetes_sd_configs:
+          - role: node
+        scheme: https
+        tls_config:
+          ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+        bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+        relabel_configs:
+          - action: labelmap
+            regex: __meta_kubernetes_node_label_(.+)
+          - target_label: __address__
+            replacement: kubernetes.default.svc:443
+          - source_labels: [__meta_kubernetes_node_name]
+            regex: (.+)
+            target_label: __metrics_path__
+            replacement: /api/v1/nodes/${1}/proxy/metrics
+
+      - job_name: 'kubernetes-pods'
+        kubernetes_sd_configs:
+          - role: pod
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+            action: keep
+            regex: true
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+            action: replace
+            target_label: __metrics_path__
+            regex: (.+)
+
+      # Custom application performance metrics
+      - job_name: 'box-generator-performance'
+        static_configs:
+          - targets: ['backend-service:8000']
+        metrics_path: '/metrics/performance'
+        scrape_interval: 5s
+        scrape_timeout: 3s
+
+      - job_name: 'image-processing-metrics'
+        static_configs:
+          - targets: ['backend-service:8000']
+        metrics_path: '/metrics/image-processing'
+        scrape_interval: 10s
+
+      - job_name: 'user-experience-metrics'
+        static_configs:
+          - targets: ['frontend-service:3000']
+        metrics_path: '/api/metrics/ux'
+        scrape_interval: 30s
+
+  performance_rules.yml: |
+    groups:
+      - name: performance_rules
+        interval: 10s
+        rules:
+          # API Response Time Rules
+          - record: api:response_time:avg5m
+            expr: rate(http_request_duration_seconds_sum[5m]) / rate(http_request_duration_seconds_count[5m])
+
+          - record: api:response_time:p95_5m
+            expr: histogram_quantile(0.95, rate(http_request_duration_seconds_bucket[5m]))
+
+          - record: api:response_time:p99_5m
+            expr: histogram_quantile(0.99, rate(http_request_duration_seconds_bucket[5m]))
+
+          # Request Rate Rules
+          - record: api:request_rate:5m
+            expr: rate(http_requests_total[5m])
+
+          - record: api:error_rate:5m
+            expr: rate(http_requests_total{status=~"5.."}[5m]) / rate(http_requests_total[5m])
+
+          # Database Performance Rules
+          - record: db:query_duration:avg5m
+            expr: rate(database_query_duration_seconds_sum[5m]) / rate(database_query_duration_seconds_count[5m])
+
+          - record: db:connection_utilization
+            expr: database_connections_active / database_connections_max
+
+          # Memory and CPU Utilization
+          - record: instance:cpu_utilization:avg5m
+            expr: 100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m]) * 100))
+
+          - record: instance:memory_utilization
+            expr: (node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes) / node_memory_MemTotal_bytes * 100
+
+          # Application-specific performance metrics
+          - record: box_generation:processing_time:avg5m
+            expr: rate(box_generation_duration_seconds_sum[5m]) / rate(box_generation_duration_seconds_count[5m])
+
+          - record: image_processing:queue_length
+            expr: image_processing_queue_pending
+
+          - record: websocket:active_connections
+            expr: websocket_connections_active
+
+  alerting_rules.yml: |
+    groups:
+      - name: performance_alerts
+        rules:
+          # High Response Time Alerts
+          - alert: HighAPIResponseTime
+            expr: api:response_time:p95_5m > 1.0
+            for: 2m
+            labels:
+              severity: warning
+              component: api
+            annotations:
+              summary: "High API response time detected"
+              description: "API 95th percentile response time is {{ $value }}s, exceeding 1s threshold"
+
+          - alert: CriticalAPIResponseTime
+            expr: api:response_time:p95_5m > 5.0
+            for: 30s
+            labels:
+              severity: critical
+              component: api
+            annotations:
+              summary: "Critical API response time"
+              description: "API 95th percentile response time is {{ $value }}s, exceeding critical 5s threshold"
+
+          # High Error Rate Alerts
+          - alert: HighErrorRate
+            expr: api:error_rate:5m > 0.05
+            for: 2m
+            labels:
+              severity: warning
+              component: api
+            annotations:
+              summary: "High API error rate"
+              description: "API error rate is {{ $value | humanizePercentage }}, exceeding 5% threshold"
+
+          # Resource Utilization Alerts
+          - alert: HighCPUUtilization
+            expr: instance:cpu_utilization:avg5m > 80
+            for: 5m
+            labels:
+              severity: warning
+              component: infrastructure
+            annotations:
+              summary: "High CPU utilization"
+              description: "CPU utilization on {{ $labels.instance }} is {{ $value }}%"
+
+          - alert: HighMemoryUtilization
+            expr: instance:memory_utilization > 90
+            for: 2m
+            labels:
+              severity: critical
+              component: infrastructure
+            annotations:
+              summary: "High memory utilization"
+              description: "Memory utilization on {{ $labels.instance }} is {{ $value }}%"
+
+          # Database Performance Alerts
+          - alert: SlowDatabaseQueries
+            expr: db:query_duration:avg5m > 2.0
+            for: 2m
+            labels:
+              severity: warning
+              component: database
+            annotations:
+              summary: "Slow database queries detected"
+              description: "Average database query time is {{ $value }}s"
+
+          - alert: HighDatabaseConnectionUtilization
+            expr: db:connection_utilization > 0.8
+            for: 1m
+            labels:
+              severity: warning
+              component: database
+            annotations:
+              summary: "High database connection utilization"
+              description: "Database connection utilization is {{ $value | humanizePercentage }}"
+
+          # Application-specific alerts
+          - alert: SlowBoxGeneration
+            expr: box_generation:processing_time:avg5m > 10.0
+            for: 1m
+            labels:
+              severity: warning
+              component: box-generator
+            annotations:
+              summary: "Box generation is slow"
+              description: "Average box generation time is {{ $value }}s"
+
+          - alert: HighImageProcessingQueue
+            expr: image_processing:queue_length > 100
+            for: 2m
+            labels:
+              severity: warning
+              component: image-processing
+            annotations:
+              summary: "Image processing queue is backing up"
+              description: "Image processing queue has {{ $value }} pending items"
+
+          - alert: WebSocketConnectionDrop
+            expr: delta(websocket:active_connections[5m]) < -50
+            for: 1m
+            labels:
+              severity: warning
+              component: websocket
+            annotations:
+              summary: "WebSocket connection drop detected"
+              description: "WebSocket connections dropped by {{ $value }} in the last 5 minutes"
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+  namespace: laser-engraving
+  labels:
+    app: prometheus
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: prometheus
+  template:
+    metadata:
+      labels:
+        app: prometheus
+    spec:
+      serviceAccountName: prometheus
+      containers:
+      - name: prometheus
+        image: prom/prometheus:v2.45.0
+        args:
+          - '--config.file=/etc/prometheus/prometheus.yml'
+          - '--storage.tsdb.path=/prometheus/'
+          - '--web.console.libraries=/etc/prometheus/console_libraries'
+          - '--web.console.templates=/etc/prometheus/consoles'
+          - '--storage.tsdb.retention.time=30d'
+          - '--storage.tsdb.retention.size=50GB'
+          - '--web.enable-lifecycle'
+          - '--web.enable-admin-api'
+        ports:
+        - containerPort: 9090
+        volumeMounts:
+        - name: prometheus-config
+          mountPath: /etc/prometheus/
+        - name: prometheus-storage
+          mountPath: /prometheus/
+        resources:
+          requests:
+            memory: 512Mi
+            cpu: 200m
+          limits:
+            memory: 2Gi
+            cpu: 1000m
+        readinessProbe:
+          httpGet:
+            path: /-/ready
+            port: 9090
+          initialDelaySeconds: 5
+          timeoutSeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /-/healthy
+            port: 9090
+          initialDelaySeconds: 30
+          timeoutSeconds: 10
+
+      volumes:
+      - name: prometheus-config
+        configMap:
+          name: prometheus-config
+      - name: prometheus-storage
+        persistentVolumeClaim:
+          claimName: prometheus-storage-pvc
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: prometheus-storage-pvc
+  namespace: laser-engraving
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 100Gi
+  storageClassName: fast-ssd
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+  namespace: laser-engraving
+spec:
+  selector:
+    app: prometheus
+  ports:
+  - port: 9090
+    targetPort: 9090
+  type: ClusterIP
+
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: prometheus
+  namespace: laser-engraving
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: prometheus
+rules:
+- apiGroups: [""]
+  resources:
+  - nodes
+  - nodes/proxy
+  - services
+  - endpoints
+  - pods
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["extensions"]
+  resources:
+  - ingresses
+  verbs: ["get", "list", "watch"]
+- nonResourceURLs: ["/metrics"]
+  verbs: ["get"]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: prometheus
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: prometheus
+subjects:
+- kind: ServiceAccount
+  name: prometheus
+  namespace: laser-engraving

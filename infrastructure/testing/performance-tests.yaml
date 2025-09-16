@@ -1,0 +1,773 @@
+# Performance Testing Automation Framework
+# Comprehensive load testing and performance validation
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: performance-test-scripts
+  namespace: laser-engraving
+data:
+  load-test.py: |
+    #!/usr/bin/env python3
+    """
+    Comprehensive performance testing suite for laser engraving application.
+    """
+    import asyncio
+    import aiohttp
+    import json
+    import time
+    import statistics
+    import sys
+    from datetime import datetime
+    from typing import List, Dict, Any
+    import logging
+    import websockets
+    import random
+    import argparse
+
+    logging.basicConfig(level=logging.INFO)
+    logger = logging.getLogger(__name__)
+
+    class PerformanceTestResults:
+        def __init__(self):
+            self.response_times = []
+            self.status_codes = []
+            self.errors = []
+            self.throughput_data = []
+            self.start_time = None
+            self.end_time = None
+
+        def add_result(self, response_time: float, status_code: int, error: str = None):
+            self.response_times.append(response_time)
+            self.status_codes.append(status_code)
+            if error:
+                self.errors.append(error)
+
+        def get_summary(self) -> Dict[str, Any]:
+            if not self.response_times:
+                return {"error": "No results to summarize"}
+
+            duration = self.end_time - self.start_time if self.end_time and self.start_time else 0
+            total_requests = len(self.response_times)
+
+            return {
+                "total_requests": total_requests,
+                "duration_seconds": duration,
+                "requests_per_second": total_requests / duration if duration > 0 else 0,
+                "response_times": {
+                    "min": min(self.response_times),
+                    "max": max(self.response_times),
+                    "mean": statistics.mean(self.response_times),
+                    "median": statistics.median(self.response_times),
+                    "p90": self._percentile(self.response_times, 90),
+                    "p95": self._percentile(self.response_times, 95),
+                    "p99": self._percentile(self.response_times, 99)
+                },
+                "status_codes": {
+                    str(code): self.status_codes.count(code)
+                    for code in set(self.status_codes)
+                },
+                "error_rate": len(self.errors) / total_requests if total_requests > 0 else 0,
+                "errors": self.errors[:10]  # First 10 errors
+            }
+
+        def _percentile(self, data: List[float], percentile: int) -> float:
+            sorted_data = sorted(data)
+            index = int(len(sorted_data) * percentile / 100)
+            return sorted_data[min(index, len(sorted_data) - 1)]
+
+    class LoadTester:
+        def __init__(self, base_url: str):
+            self.base_url = base_url
+            self.session = None
+
+        async def __aenter__(self):
+            connector = aiohttp.TCPConnector(limit=1000, limit_per_host=100)
+            timeout = aiohttp.ClientTimeout(total=30, connect=10)
+            self.session = aiohttp.ClientSession(connector=connector, timeout=timeout)
+            return self
+
+        async def __aexit__(self, exc_type, exc_val, exc_tb):
+            if self.session:
+                await self.session.close()
+
+        async def make_request(self, method: str, path: str, **kwargs) -> tuple:
+            """Make HTTP request and return (response_time, status_code, error)."""
+            start_time = time.time()
+            error = None
+
+            try:
+                async with self.session.request(method, f"{self.base_url}{path}", **kwargs) as response:
+                    await response.text()  # Read response body
+                    status_code = response.status
+            except Exception as e:
+                status_code = 0
+                error = str(e)
+
+            response_time = time.time() - start_time
+            return response_time, status_code, error
+
+        async def run_constant_load_test(self, rps: int, duration: int, endpoints: List[Dict]) -> PerformanceTestResults:
+            """Run constant load test with specified RPS."""
+            results = PerformanceTestResults()
+            results.start_time = time.time()
+
+            total_requests = rps * duration
+            interval = 1.0 / rps
+
+            logger.info(f"Starting constant load test: {rps} RPS for {duration} seconds")
+
+            tasks = []
+            for i in range(total_requests):
+                # Select random endpoint
+                endpoint = random.choice(endpoints)
+
+                # Schedule request
+                task = asyncio.create_task(self._scheduled_request(
+                    i * interval, endpoint, results
+                ))
+                tasks.append(task)
+
+            # Wait for all requests to complete
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+            results.end_time = time.time()
+            return results
+
+        async def _scheduled_request(self, delay: float, endpoint: Dict, results: PerformanceTestResults):
+            """Make a request after specified delay."""
+            await asyncio.sleep(delay)
+
+            method = endpoint.get("method", "GET")
+            path = endpoint["path"]
+            data = endpoint.get("data")
+            headers = endpoint.get("headers", {})
+
+            response_time, status_code, error = await self.make_request(
+                method, path, json=data, headers=headers
+            )
+            results.add_result(response_time, status_code, error)
+
+        async def run_spike_test(self, base_rps: int, spike_rps: int, spike_duration: int) -> PerformanceTestResults:
+            """Run spike test with sudden load increase."""
+            results = PerformanceTestResults()
+            results.start_time = time.time()
+
+            endpoints = [
+                {"path": "/api/health", "method": "GET"},
+                {"path": "/api/boxes", "method": "GET"},
+                {"path": "/api/materials", "method": "GET"}
+            ]
+
+            logger.info(f"Starting spike test: {base_rps} -> {spike_rps} RPS spike")
+
+            # Phase 1: Base load (30 seconds)
+            await self._run_load_phase(base_rps, 30, endpoints, results)
+
+            # Phase 2: Spike load
+            await self._run_load_phase(spike_rps, spike_duration, endpoints, results)
+
+            # Phase 3: Return to base load (30 seconds)
+            await self._run_load_phase(base_rps, 30, endpoints, results)
+
+            results.end_time = time.time()
+            return results
+
+        async def _run_load_phase(self, rps: int, duration: int, endpoints: List[Dict], results: PerformanceTestResults):
+            """Run load phase with specified RPS."""
+            requests_count = rps * duration
+            interval = 1.0 / rps
+
+            tasks = []
+            for i in range(requests_count):
+                endpoint = random.choice(endpoints)
+                task = asyncio.create_task(self._immediate_request(endpoint, results))
+                tasks.append(task)
+
+                if i < requests_count - 1:
+                    await asyncio.sleep(interval)
+
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+        async def _immediate_request(self, endpoint: Dict, results: PerformanceTestResults):
+            """Make immediate request."""
+            method = endpoint.get("method", "GET")
+            path = endpoint["path"]
+
+            response_time, status_code, error = await self.make_request(method, path)
+            results.add_result(response_time, status_code, error)
+
+        async def run_endurance_test(self, rps: int, duration_hours: int) -> PerformanceTestResults:
+            """Run long-duration endurance test."""
+            results = PerformanceTestResults()
+            results.start_time = time.time()
+
+            endpoints = [
+                {"path": "/api/health", "method": "GET"},
+                {"path": "/api/boxes", "method": "GET"},
+                {"path": "/api/boxes", "method": "POST", "data": {"name": "test", "width": 100, "height": 100, "depth": 50}},
+                {"path": "/api/materials", "method": "GET"}
+            ]
+
+            duration_seconds = duration_hours * 3600
+            total_requests = rps * duration_seconds
+
+            logger.info(f"Starting endurance test: {rps} RPS for {duration_hours} hours ({total_requests} total requests)")
+
+            # Run test in chunks to avoid memory issues
+            chunk_size = 1000
+            for chunk_start in range(0, total_requests, chunk_size):
+                chunk_end = min(chunk_start + chunk_size, total_requests)
+                chunk_requests = chunk_end - chunk_start
+
+                tasks = []
+                for i in range(chunk_requests):
+                    endpoint = random.choice(endpoints)
+                    task = asyncio.create_task(self._immediate_request(endpoint, results))
+                    tasks.append(task)
+
+                await asyncio.gather(*tasks, return_exceptions=True)
+
+                # Brief pause between chunks
+                await asyncio.sleep(1)
+
+                # Log progress
+                if chunk_end % 10000 == 0:
+                    logger.info(f"Completed {chunk_end}/{total_requests} requests")
+
+            results.end_time = time.time()
+            return results
+
+        async def run_websocket_test(self, concurrent_connections: int, duration: int) -> Dict[str, Any]:
+            """Test WebSocket performance."""
+            logger.info(f"Starting WebSocket test: {concurrent_connections} connections for {duration} seconds")
+
+            ws_url = self.base_url.replace("http", "ws") + "/ws"
+            results = {"connections": 0, "messages_sent": 0, "messages_received": 0, "errors": 0}
+
+            async def websocket_client():
+                try:
+                    async with websockets.connect(ws_url) as websocket:
+                        results["connections"] += 1
+
+                        # Send messages for duration
+                        end_time = time.time() + duration
+                        while time.time() < end_time:
+                            await websocket.send(json.dumps({"type": "ping", "timestamp": time.time()}))
+                            results["messages_sent"] += 1
+
+                            try:
+                                response = await asyncio.wait_for(websocket.recv(), timeout=1.0)
+                                results["messages_received"] += 1
+                            except asyncio.TimeoutError:
+                                pass
+
+                            await asyncio.sleep(1)
+
+                except Exception as e:
+                    results["errors"] += 1
+                    logger.error(f"WebSocket error: {e}")
+
+            # Start all WebSocket connections
+            tasks = [websocket_client() for _ in range(concurrent_connections)]
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+            return results
+
+    async def main():
+        parser = argparse.ArgumentParser(description='Performance Testing Suite')
+        parser.add_argument('--base-url', default='http://backend-service:8000', help='Base URL to test')
+        parser.add_argument('--test-type', choices=['load', 'spike', 'endurance', 'websocket'], required=True)
+        parser.add_argument('--rps', type=int, default=10, help='Requests per second')
+        parser.add_argument('--duration', type=int, default=60, help='Test duration in seconds')
+        parser.add_argument('--spike-rps', type=int, default=100, help='Spike RPS for spike test')
+        parser.add_argument('--connections', type=int, default=50, help='Concurrent WebSocket connections')
+
+        args = parser.parse_args()
+
+        async with LoadTester(args.base_url) as tester:
+            if args.test_type == 'load':
+                endpoints = [
+                    {"path": "/api/health", "method": "GET"},
+                    {"path": "/api/boxes", "method": "GET"},
+                    {"path": "/api/materials", "method": "GET"}
+                ]
+                results = await tester.run_constant_load_test(args.rps, args.duration, endpoints)
+
+            elif args.test_type == 'spike':
+                results = await tester.run_spike_test(args.rps, args.spike_rps, 60)
+
+            elif args.test_type == 'endurance':
+                duration_hours = args.duration / 3600
+                results = await tester.run_endurance_test(args.rps, duration_hours)
+
+            elif args.test_type == 'websocket':
+                results = await tester.run_websocket_test(args.connections, args.duration)
+                print(json.dumps(results, indent=2))
+                return
+
+            # Print results
+            summary = results.get_summary()
+            print(json.dumps(summary, indent=2))
+
+            # Save results to file
+            timestamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+            filename = f"/results/performance_test_{args.test_type}_{timestamp}.json"
+            with open(filename, 'w') as f:
+                json.dump(summary, f, indent=2)
+
+            logger.info(f"Results saved to {filename}")
+
+    if __name__ == "__main__":
+        asyncio.run(main())
+
+  benchmark-tests.py: |
+    #!/usr/bin/env python3
+    """
+    Benchmark tests for specific application features.
+    """
+    import asyncio
+    import aiohttp
+    import json
+    import time
+    import logging
+    from typing import Dict, Any
+
+    logging.basicConfig(level=logging.INFO)
+    logger = logging.getLogger(__name__)
+
+    class BenchmarkSuite:
+        def __init__(self, base_url: str):
+            self.base_url = base_url
+            self.session = None
+
+        async def __aenter__(self):
+            self.session = aiohttp.ClientSession()
+            return self
+
+        async def __aexit__(self, exc_type, exc_val, exc_tb):
+            if self.session:
+                await self.session.close()
+
+        async def benchmark_box_generation(self, iterations: int = 100) -> Dict[str, Any]:
+            """Benchmark box generation performance."""
+            logger.info(f"Benchmarking box generation with {iterations} iterations")
+
+            times = []
+            errors = 0
+
+            box_configs = [
+                {"width": 100, "height": 100, "depth": 50, "material": "wood", "thickness": 3},
+                {"width": 200, "height": 150, "depth": 75, "material": "acrylic", "thickness": 5},
+                {"width": 50, "height": 50, "depth": 25, "material": "wood", "thickness": 2},
+            ]
+
+            for i in range(iterations):
+                box_config = box_configs[i % len(box_configs)]
+
+                start_time = time.time()
+                try:
+                    async with self.session.post(
+                        f"{self.base_url}/api/boxes/generate",
+                        json=box_config
+                    ) as response:
+                        if response.status == 200:
+                            await response.json()
+                            times.append(time.time() - start_time)
+                        else:
+                            errors += 1
+                except Exception:
+                    errors += 1
+
+                if i % 20 == 0:
+                    logger.info(f"Completed {i}/{iterations} box generations")
+
+            return {
+                "operation": "box_generation",
+                "iterations": iterations,
+                "successful": len(times),
+                "errors": errors,
+                "avg_time": sum(times) / len(times) if times else 0,
+                "min_time": min(times) if times else 0,
+                "max_time": max(times) if times else 0,
+                "times_ms": [t * 1000 for t in times]
+            }
+
+        async def benchmark_image_processing(self, iterations: int = 50) -> Dict[str, Any]:
+            """Benchmark image processing performance."""
+            logger.info(f"Benchmarking image processing with {iterations} iterations")
+
+            times = []
+            errors = 0
+
+            # Sample image data (base64 encoded small image)
+            sample_image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg=="
+
+            for i in range(iterations):
+                start_time = time.time()
+                try:
+                    async with self.session.post(
+                        f"{self.base_url}/api/images/process",
+                        json={"image": sample_image, "operation": "resize", "width": 100, "height": 100}
+                    ) as response:
+                        if response.status == 200:
+                            await response.json()
+                            times.append(time.time() - start_time)
+                        else:
+                            errors += 1
+                except Exception:
+                    errors += 1
+
+            return {
+                "operation": "image_processing",
+                "iterations": iterations,
+                "successful": len(times),
+                "errors": errors,
+                "avg_time": sum(times) / len(times) if times else 0,
+                "min_time": min(times) if times else 0,
+                "max_time": max(times) if times else 0,
+                "times_ms": [t * 1000 for t in times]
+            }
+
+        async def benchmark_database_operations(self, iterations: int = 200) -> Dict[str, Any]:
+            """Benchmark database operations."""
+            logger.info(f"Benchmarking database operations with {iterations} iterations")
+
+            read_times = []
+            write_times = []
+            errors = 0
+
+            for i in range(iterations):
+                # Test write operation
+                start_time = time.time()
+                try:
+                    async with self.session.post(
+                        f"{self.base_url}/api/projects",
+                        json={"name": f"benchmark_project_{i}", "description": "Benchmark test project"}
+                    ) as response:
+                        if response.status in [200, 201]:
+                            project_data = await response.json()
+                            write_times.append(time.time() - start_time)
+
+                            # Test read operation
+                            start_time = time.time()
+                            async with self.session.get(
+                                f"{self.base_url}/api/projects/{project_data.get('id', 1)}"
+                            ) as read_response:
+                                if read_response.status == 200:
+                                    await read_response.json()
+                                    read_times.append(time.time() - start_time)
+                                else:
+                                    errors += 1
+                        else:
+                            errors += 1
+                except Exception:
+                    errors += 1
+
+            return {
+                "operation": "database_operations",
+                "iterations": iterations,
+                "write_operations": {
+                    "successful": len(write_times),
+                    "avg_time": sum(write_times) / len(write_times) if write_times else 0,
+                    "times_ms": [t * 1000 for t in write_times]
+                },
+                "read_operations": {
+                    "successful": len(read_times),
+                    "avg_time": sum(read_times) / len(read_times) if read_times else 0,
+                    "times_ms": [t * 1000 for t in read_times]
+                },
+                "errors": errors
+            }
+
+        async def run_full_benchmark(self) -> Dict[str, Any]:
+            """Run complete benchmark suite."""
+            logger.info("Starting full benchmark suite")
+
+            results = {
+                "timestamp": time.time(),
+                "benchmarks": {}
+            }
+
+            # Run individual benchmarks
+            results["benchmarks"]["box_generation"] = await self.benchmark_box_generation(100)
+            results["benchmarks"]["image_processing"] = await self.benchmark_image_processing(50)
+            results["benchmarks"]["database_operations"] = await self.benchmark_database_operations(200)
+
+            return results
+
+    async def main():
+        base_url = "http://backend-service:8000"
+
+        async with BenchmarkSuite(base_url) as benchmark:
+            results = await benchmark.run_full_benchmark()
+
+            # Print summary
+            print(json.dumps(results, indent=2))
+
+            # Save results
+            filename = f"/results/benchmark_results_{int(time.time())}.json"
+            with open(filename, 'w') as f:
+                json.dump(results, f, indent=2)
+
+            logger.info(f"Benchmark results saved to {filename}")
+
+    if __name__ == "__main__":
+        asyncio.run(main())
+
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: performance-test-load
+  namespace: laser-engraving
+spec:
+  template:
+    spec:
+      containers:
+      - name: load-tester
+        image: python:3.11-slim
+        command:
+        - /bin/bash
+        - -c
+        - |
+          pip install aiohttp websockets
+          python /scripts/load-test.py --test-type load --rps 50 --duration 300
+        volumeMounts:
+        - name: scripts
+          mountPath: /scripts
+        - name: results
+          mountPath: /results
+        resources:
+          requests:
+            cpu: 200m
+            memory: 256Mi
+          limits:
+            cpu: 1000m
+            memory: 512Mi
+      volumes:
+      - name: scripts
+        configMap:
+          name: performance-test-scripts
+      - name: results
+        persistentVolumeClaim:
+          claimName: test-results-pvc
+      restartPolicy: Never
+  backoffLimit: 3
+
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: daily-performance-test
+  namespace: laser-engraving
+spec:
+  schedule: "0 2 * * *"  # Daily at 2 AM
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+          - name: performance-tester
+            image: python:3.11-slim
+            command:
+            - /bin/bash
+            - -c
+            - |
+              pip install aiohttp websockets
+
+              # Run different test types
+              python /scripts/load-test.py --test-type load --rps 20 --duration 600
+              python /scripts/load-test.py --test-type spike --rps 10 --spike-rps 100 --duration 60
+              python /scripts/benchmark-tests.py
+
+              # Generate summary report
+              python -c "
+              import json
+              import glob
+              import os
+              from datetime import datetime
+
+              # Collect all test results
+              results_files = glob.glob('/results/*.json')
+              summary = {
+                  'timestamp': datetime.utcnow().isoformat(),
+                  'total_tests': len(results_files),
+                  'test_results': []
+              }
+
+              for file in sorted(results_files)[-10:]:  # Last 10 results
+                  try:
+                      with open(file, 'r') as f:
+                          data = json.load(f)
+                          summary['test_results'].append({
+                              'file': os.path.basename(file),
+                              'data': data
+                          })
+                  except Exception as e:
+                      print(f'Error reading {file}: {e}')
+
+              # Save summary
+              with open('/results/daily_summary.json', 'w') as f:
+                  json.dump(summary, f, indent=2)
+
+              print('Daily performance test completed')
+              "
+            volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+            - name: results
+              mountPath: /results
+            resources:
+              requests:
+                cpu: 500m
+                memory: 512Mi
+              limits:
+                cpu: 2000m
+                memory: 1Gi
+          volumes:
+          - name: scripts
+            configMap:
+              name: performance-test-scripts
+          - name: results
+            persistentVolumeClaim:
+              claimName: test-results-pvc
+          restartPolicy: OnFailure
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: test-results-pvc
+  namespace: laser-engraving
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+
+---
+# K6 Load Testing Alternative
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: k6-test-scripts
+  namespace: laser-engraving
+data:
+  load-test.js: |
+    import http from 'k6/http';
+    import ws from 'k6/ws';
+    import { check, sleep } from 'k6';
+    import { Rate, Trend, Counter } from 'k6/metrics';
+
+    // Custom metrics
+    const errorRate = new Rate('error_rate');
+    const responseTime = new Trend('response_time');
+    const requestCount = new Counter('request_count');
+
+    export const options = {
+      stages: [
+        { duration: '2m', target: 10 },   // Ramp up
+        { duration: '5m', target: 50 },   // Stay at 50 RPS
+        { duration: '2m', target: 100 },  // Spike to 100 RPS
+        { duration: '5m', target: 50 },   // Back to 50 RPS
+        { duration: '2m', target: 0 },    // Ramp down
+      ],
+      thresholds: {
+        http_req_duration: ['p(95)<2000'], // 95% of requests under 2s
+        error_rate: ['rate<0.05'],         // Error rate under 5%
+      },
+    };
+
+    const BASE_URL = 'http://backend-service:8000';
+
+    export default function () {
+      // Test different endpoints
+      const endpoints = [
+        '/api/health',
+        '/api/boxes',
+        '/api/materials',
+        '/api/projects'
+      ];
+
+      const endpoint = endpoints[Math.floor(Math.random() * endpoints.length)];
+      const response = http.get(`${BASE_URL}${endpoint}`);
+
+      // Record metrics
+      requestCount.add(1);
+      responseTime.add(response.timings.duration);
+      errorRate.add(response.status !== 200);
+
+      // Validate response
+      check(response, {
+        'status is 200': (r) => r.status === 200,
+        'response time < 2000ms': (r) => r.timings.duration < 2000,
+      });
+
+      sleep(1);
+    }
+
+    // WebSocket test
+    export function websocketTest() {
+      const url = 'ws://backend-service:8000/ws';
+      const params = { tags: { my_tag: 'websocket' } };
+
+      const response = ws.connect(url, params, function (socket) {
+        socket.on('open', () => {
+          console.log('WebSocket connection opened');
+          socket.send(JSON.stringify({ type: 'ping' }));
+        });
+
+        socket.on('message', (data) => {
+          console.log('Received message:', data);
+        });
+
+        socket.on('close', () => {
+          console.log('WebSocket connection closed');
+        });
+
+        socket.on('error', (e) => {
+          console.log('WebSocket error:', e);
+        });
+
+        // Keep connection alive for 30 seconds
+        sleep(30);
+      });
+
+      check(response, { 'WebSocket connected': (r) => r && r.url === url });
+    }
+
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: k6-load-test
+  namespace: laser-engraving
+spec:
+  template:
+    spec:
+      containers:
+      - name: k6
+        image: grafana/k6:latest
+        command: ["k6", "run", "/scripts/load-test.js"]
+        volumeMounts:
+        - name: k6-scripts
+          mountPath: /scripts
+        - name: results
+          mountPath: /results
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+      volumes:
+      - name: k6-scripts
+        configMap:
+          name: k6-test-scripts
+      - name: results
+        persistentVolumeClaim:
+          claimName: test-results-pvc
+      restartPolicy: Never

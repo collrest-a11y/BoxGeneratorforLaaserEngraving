@@ -1,0 +1,772 @@
+# Resource Usage Optimization and Capacity Planning
+# Intelligent resource management and planning system
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: resource-optimization-config
+  namespace: laser-engraving
+data:
+  optimizer.py: |
+    #!/usr/bin/env python3
+    """
+    Resource optimization engine for laser engraving infrastructure.
+    Analyzes usage patterns and optimizes resource allocation.
+    """
+    import asyncio
+    import json
+    import time
+    from datetime import datetime, timedelta
+    from typing import Dict, List, Any, Optional
+    from dataclasses import dataclass
+    import logging
+    import yaml
+    import numpy as np
+    from kubernetes import client, config
+    from prometheus_api_client import PrometheusConnect
+
+    logging.basicConfig(level=logging.INFO)
+    logger = logging.getLogger(__name__)
+
+    @dataclass
+    class ResourceUsage:
+        timestamp: datetime
+        cpu_usage: float
+        memory_usage: float
+        request_rate: float
+        response_time: float
+        pod_count: int
+
+    @dataclass
+    class OptimizationRecommendation:
+        service: str
+        action: str  # scale_up, scale_down, resize, schedule
+        current_resources: Dict[str, Any]
+        recommended_resources: Dict[str, Any]
+        confidence: float
+        reason: str
+        estimated_savings: float
+
+    class ResourceOptimizer:
+        def __init__(self):
+            config.load_incluster_config()
+            self.k8s_apps = client.AppsV1Api()
+            self.k8s_metrics = client.MetricsV1beta1Api()
+            self.prometheus = PrometheusConnect(url="http://prometheus:9090")
+
+            with open('/config/optimization-config.yaml') as f:
+                self.config = yaml.safe_load(f)
+
+            self.usage_history = {}
+            self.recommendations = []
+
+        async def collect_metrics(self, service: str, hours: int = 24) -> List[ResourceUsage]:
+            """Collect historical metrics for a service."""
+            end_time = time.time()
+            start_time = end_time - (hours * 3600)
+
+            try:
+                # CPU usage
+                cpu_query = f'avg(rate(container_cpu_usage_seconds_total{{pod=~"{service}-.*"}}[5m]))'
+                cpu_data = self.prometheus.custom_query_range(
+                    cpu_query, start_time=start_time, end_time=end_time, step=300
+                )
+
+                # Memory usage
+                memory_query = f'avg(container_memory_working_set_bytes{{pod=~"{service}-.*"}})'
+                memory_data = self.prometheus.custom_query_range(
+                    memory_query, start_time=start_time, end_time=end_time, step=300
+                )
+
+                # Request rate
+                request_query = f'sum(rate(http_requests_total{{job="{service}"}}[5m]))'
+                request_data = self.prometheus.custom_query_range(
+                    request_query, start_time=start_time, end_time=end_time, step=300
+                )
+
+                # Response time
+                response_query = f'histogram_quantile(0.95, rate(http_request_duration_seconds_bucket{{job="{service}"}}[5m]))'
+                response_data = self.prometheus.custom_query_range(
+                    response_query, start_time=start_time, end_time=end_time, step=300
+                )
+
+                # Pod count
+                pod_query = f'count(up{{job="{service}"}})'
+                pod_data = self.prometheus.custom_query_range(
+                    pod_query, start_time=start_time, end_time=end_time, step=300
+                )
+
+                # Combine data
+                usage_data = []
+                for i in range(len(cpu_data[0]['values']) if cpu_data else 0):
+                    timestamp = datetime.fromtimestamp(cpu_data[0]['values'][i][0])
+
+                    usage = ResourceUsage(
+                        timestamp=timestamp,
+                        cpu_usage=float(cpu_data[0]['values'][i][1]) if cpu_data else 0,
+                        memory_usage=float(memory_data[0]['values'][i][1]) if memory_data else 0,
+                        request_rate=float(request_data[0]['values'][i][1]) if request_data else 0,
+                        response_time=float(response_data[0]['values'][i][1]) if response_data else 0,
+                        pod_count=int(float(pod_data[0]['values'][i][1])) if pod_data else 1
+                    )
+                    usage_data.append(usage)
+
+                return usage_data
+
+            except Exception as e:
+                logger.error(f"Error collecting metrics for {service}: {e}")
+                return []
+
+        def analyze_usage_patterns(self, usage_data: List[ResourceUsage]) -> Dict[str, Any]:
+            """Analyze usage patterns to identify optimization opportunities."""
+            if not usage_data:
+                return {}
+
+            # Convert to numpy arrays for analysis
+            cpu_values = np.array([u.cpu_usage for u in usage_data])
+            memory_values = np.array([u.memory_usage for u in usage_data])
+            request_values = np.array([u.request_rate for u in usage_data])
+            response_values = np.array([u.response_time for u in usage_data])
+            pod_values = np.array([u.pod_count for u in usage_data])
+
+            # Statistical analysis
+            patterns = {
+                'cpu': {
+                    'mean': np.mean(cpu_values),
+                    'std': np.std(cpu_values),
+                    'percentiles': {
+                        '50': np.percentile(cpu_values, 50),
+                        '90': np.percentile(cpu_values, 90),
+                        '95': np.percentile(cpu_values, 95),
+                        '99': np.percentile(cpu_values, 99)
+                    },
+                    'utilization_ratio': np.mean(cpu_values) / (np.max(cpu_values) + 0.001)
+                },
+                'memory': {
+                    'mean': np.mean(memory_values),
+                    'std': np.std(memory_values),
+                    'percentiles': {
+                        '50': np.percentile(memory_values, 50),
+                        '90': np.percentile(memory_values, 90),
+                        '95': np.percentile(memory_values, 95),
+                        '99': np.percentile(memory_values, 99)
+                    },
+                    'peak_usage': np.max(memory_values)
+                },
+                'requests': {
+                    'mean_rps': np.mean(request_values),
+                    'peak_rps': np.max(request_values),
+                    'variability': np.std(request_values) / (np.mean(request_values) + 0.001)
+                },
+                'performance': {
+                    'avg_response_time': np.mean(response_values),
+                    'p95_response_time': np.percentile(response_values, 95),
+                    'performance_degradation': np.corrcoef(request_values, response_values)[0, 1]
+                },
+                'scaling': {
+                    'avg_pod_count': np.mean(pod_values),
+                    'pod_efficiency': np.mean(request_values) / (np.mean(pod_values) + 0.001)
+                }
+            }
+
+            # Identify time-based patterns
+            timestamps = [u.timestamp for u in usage_data]
+            hours = [t.hour for t in timestamps]
+            days = [t.weekday() for t in timestamps]  # 0=Monday, 6=Sunday
+
+            # Hourly patterns
+            hourly_cpu = {}
+            hourly_requests = {}
+            for hour in range(24):
+                hour_indices = [i for i, h in enumerate(hours) if h == hour]
+                if hour_indices:
+                    hourly_cpu[hour] = np.mean([cpu_values[i] for i in hour_indices])
+                    hourly_requests[hour] = np.mean([request_values[i] for i in hour_indices])
+
+            patterns['time_patterns'] = {
+                'hourly_cpu': hourly_cpu,
+                'hourly_requests': hourly_requests,
+                'peak_hours': sorted(hourly_requests.keys(), key=lambda x: hourly_requests[x], reverse=True)[:3],
+                'low_hours': sorted(hourly_requests.keys(), key=lambda x: hourly_requests[x])[:3]
+            }
+
+            return patterns
+
+        def generate_recommendations(self, service: str, patterns: Dict[str, Any], current_config: Dict[str, Any]) -> List[OptimizationRecommendation]:
+            """Generate optimization recommendations based on usage patterns."""
+            recommendations = []
+
+            # CPU optimization
+            cpu_utilization = patterns['cpu']['mean']
+            cpu_p95 = patterns['cpu']['percentiles']['95']
+
+            if cpu_utilization < 0.3 and cpu_p95 < 0.5:
+                # Over-provisioned CPU
+                recommendations.append(OptimizationRecommendation(
+                    service=service,
+                    action='resize',
+                    current_resources={'cpu': current_config.get('cpu', '500m')},
+                    recommended_resources={'cpu': f"{int(float(current_config.get('cpu', '500m').rstrip('m')) * 0.7)}m"},
+                    confidence=0.8,
+                    reason='CPU utilization consistently low',
+                    estimated_savings=0.3 * float(current_config.get('cpu', '500m').rstrip('m'))
+                ))
+
+            elif cpu_p95 > 0.8:
+                # Under-provisioned CPU
+                recommendations.append(OptimizationRecommendation(
+                    service=service,
+                    action='resize',
+                    current_resources={'cpu': current_config.get('cpu', '500m')},
+                    recommended_resources={'cpu': f"{int(float(current_config.get('cpu', '500m').rstrip('m')) * 1.3)}m"},
+                    confidence=0.9,
+                    reason='CPU utilization frequently high',
+                    estimated_savings=-0.3 * float(current_config.get('cpu', '500m').rstrip('m'))
+                ))
+
+            # Memory optimization
+            memory_usage = patterns['memory']['peak_usage']
+            current_memory_gb = float(current_config.get('memory', '1Gi').rstrip('Gi'))
+
+            if memory_usage < current_memory_gb * 0.6 * 1024**3:
+                # Over-provisioned memory
+                recommended_memory = max(0.5, current_memory_gb * 0.8)
+                recommendations.append(OptimizationRecommendation(
+                    service=service,
+                    action='resize',
+                    current_resources={'memory': current_config.get('memory', '1Gi')},
+                    recommended_resources={'memory': f"{recommended_memory}Gi"},
+                    confidence=0.7,
+                    reason='Memory usage consistently low',
+                    estimated_savings=(current_memory_gb - recommended_memory) * 10  # Approximate cost per GB
+                ))
+
+            # Scaling recommendations based on time patterns
+            time_patterns = patterns.get('time_patterns', {})
+            peak_hours = time_patterns.get('peak_hours', [])
+            low_hours = time_patterns.get('low_hours', [])
+
+            if len(peak_hours) > 0 and len(low_hours) > 0:
+                recommendations.append(OptimizationRecommendation(
+                    service=service,
+                    action='schedule',
+                    current_resources={'replicas': 'static'},
+                    recommended_resources={
+                        'peak_hours': peak_hours,
+                        'peak_replicas': int(patterns['scaling']['avg_pod_count'] * 1.5),
+                        'low_hours': low_hours,
+                        'low_replicas': max(1, int(patterns['scaling']['avg_pod_count'] * 0.5))
+                    },
+                    confidence=0.6,
+                    reason='Identified time-based usage patterns',
+                    estimated_savings=patterns['scaling']['avg_pod_count'] * 0.2 * 50  # Approximate cost per pod-hour
+                ))
+
+            # Performance-based scaling
+            perf_degradation = patterns['performance'].get('performance_degradation', 0)
+            if perf_degradation > 0.7:  # Strong correlation between load and response time
+                recommendations.append(OptimizationRecommendation(
+                    service=service,
+                    action='scale_up',
+                    current_resources={'min_replicas': current_config.get('min_replicas', 2)},
+                    recommended_resources={'min_replicas': current_config.get('min_replicas', 2) + 1},
+                    confidence=0.8,
+                    reason='Performance degrades with load increase',
+                    estimated_savings=-50  # Cost increase but better UX
+                ))
+
+            return recommendations
+
+        async def apply_recommendations(self, recommendations: List[OptimizationRecommendation]):
+            """Apply approved recommendations."""
+            for rec in recommendations:
+                if rec.confidence < self.config.get('min_confidence', 0.7):
+                    logger.info(f"Skipping low-confidence recommendation for {rec.service}: {rec.reason}")
+                    continue
+
+                try:
+                    if rec.action == 'resize':
+                        await self.resize_deployment(rec.service, rec.recommended_resources)
+                    elif rec.action == 'scale_up' or rec.action == 'scale_down':
+                        await self.update_autoscaler(rec.service, rec.recommended_resources)
+                    elif rec.action == 'schedule':
+                        await self.create_scheduled_scaling(rec.service, rec.recommended_resources)
+
+                    logger.info(f"Applied recommendation for {rec.service}: {rec.action}")
+
+                except Exception as e:
+                    logger.error(f"Failed to apply recommendation for {rec.service}: {e}")
+
+        async def resize_deployment(self, service: str, resources: Dict[str, Any]):
+            """Resize deployment resources."""
+            try:
+                deployment = self.k8s_apps.read_namespaced_deployment(service, "laser-engraving")
+
+                container = deployment.spec.template.spec.containers[0]
+                if 'cpu' in resources:
+                    container.resources.requests['cpu'] = resources['cpu']
+                    container.resources.limits['cpu'] = resources['cpu']
+                if 'memory' in resources:
+                    container.resources.requests['memory'] = resources['memory']
+                    container.resources.limits['memory'] = resources['memory']
+
+                self.k8s_apps.patch_namespaced_deployment(service, "laser-engraving", deployment)
+                logger.info(f"Resized {service} resources: {resources}")
+
+            except Exception as e:
+                logger.error(f"Error resizing {service}: {e}")
+
+        async def run_optimization_cycle(self):
+            """Run a complete optimization cycle."""
+            logger.info("Starting optimization cycle")
+
+            services = self.config.get('services', ['backend', 'frontend'])
+            all_recommendations = []
+
+            for service in services:
+                logger.info(f"Analyzing {service}")
+
+                # Collect metrics
+                usage_data = await self.collect_metrics(service, hours=24)
+                if not usage_data:
+                    logger.warning(f"No usage data for {service}")
+                    continue
+
+                # Analyze patterns
+                patterns = self.analyze_usage_patterns(usage_data)
+
+                # Get current configuration
+                current_config = self.config.get('current_resources', {}).get(service, {})
+
+                # Generate recommendations
+                recommendations = self.generate_recommendations(service, patterns, current_config)
+                all_recommendations.extend(recommendations)
+
+                # Store analysis results
+                self.usage_history[service] = {
+                    'timestamp': datetime.utcnow().isoformat(),
+                    'patterns': patterns,
+                    'recommendations': [
+                        {
+                            'action': r.action,
+                            'confidence': r.confidence,
+                            'reason': r.reason,
+                            'estimated_savings': r.estimated_savings
+                        } for r in recommendations
+                    ]
+                }
+
+            # Apply recommendations
+            if self.config.get('auto_apply', False):
+                await self.apply_recommendations(all_recommendations)
+            else:
+                logger.info(f"Generated {len(all_recommendations)} recommendations (auto-apply disabled)")
+
+            # Generate report
+            await self.generate_optimization_report(all_recommendations)
+
+            logger.info("Optimization cycle completed")
+
+        async def generate_optimization_report(self, recommendations: List[OptimizationRecommendation]):
+            """Generate optimization report."""
+            report = {
+                'timestamp': datetime.utcnow().isoformat(),
+                'total_recommendations': len(recommendations),
+                'estimated_total_savings': sum(r.estimated_savings for r in recommendations),
+                'recommendations_by_service': {},
+                'summary': {
+                    'resize_actions': len([r for r in recommendations if r.action == 'resize']),
+                    'scaling_actions': len([r for r in recommendations if r.action.startswith('scale')]),
+                    'scheduling_actions': len([r for r in recommendations if r.action == 'schedule']),
+                    'high_confidence': len([r for r in recommendations if r.confidence > 0.8]),
+                    'potential_savings': sum(r.estimated_savings for r in recommendations if r.estimated_savings > 0)
+                }
+            }
+
+            for rec in recommendations:
+                if rec.service not in report['recommendations_by_service']:
+                    report['recommendations_by_service'][rec.service] = []
+
+                report['recommendations_by_service'][rec.service].append({
+                    'action': rec.action,
+                    'confidence': rec.confidence,
+                    'reason': rec.reason,
+                    'estimated_savings': rec.estimated_savings,
+                    'current_resources': rec.current_resources,
+                    'recommended_resources': rec.recommended_resources
+                })
+
+            # Save report
+            with open(f'/reports/optimization-report-{int(time.time())}.json', 'w') as f:
+                json.dump(report, f, indent=2, default=str)
+
+            logger.info(f"Generated optimization report: {report['summary']}")
+
+        async def run(self):
+            """Main execution loop."""
+            logger.info("Resource optimizer started")
+
+            while True:
+                try:
+                    await self.run_optimization_cycle()
+                    await asyncio.sleep(self.config.get('cycle_interval', 3600))  # Default 1 hour
+                except Exception as e:
+                    logger.error(f"Error in optimization cycle: {e}")
+                    await asyncio.sleep(300)  # Wait 5 minutes on error
+
+    if __name__ == '__main__':
+        optimizer = ResourceOptimizer()
+        asyncio.run(optimizer.run())
+
+  optimization-config.yaml: |
+    # Resource optimization configuration
+    services:
+      - backend
+      - frontend
+      - image-processor
+
+    min_confidence: 0.7
+    auto_apply: false  # Set to true for automatic application of recommendations
+    cycle_interval: 3600  # 1 hour
+
+    current_resources:
+      backend:
+        cpu: "500m"
+        memory: "1Gi"
+        min_replicas: 2
+        max_replicas: 10
+      frontend:
+        cpu: "200m"
+        memory: "512Mi"
+        min_replicas: 2
+        max_replicas: 5
+      image-processor:
+        cpu: "1000m"
+        memory: "2Gi"
+        min_replicas: 1
+        max_replicas: 8
+
+    thresholds:
+      cpu:
+        low_utilization: 0.3
+        high_utilization: 0.8
+      memory:
+        low_utilization: 0.6
+        high_utilization: 0.9
+      performance:
+        response_time_threshold: 2.0
+        error_rate_threshold: 0.05
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: resource-optimizer
+  namespace: laser-engraving
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: resource-optimizer
+  template:
+    metadata:
+      labels:
+        app: resource-optimizer
+    spec:
+      serviceAccountName: resource-optimizer
+      containers:
+      - name: optimizer
+        image: python:3.11-slim
+        command:
+        - /bin/bash
+        - -c
+        - |
+          pip install kubernetes prometheus-api-client numpy pyyaml
+          python /scripts/optimizer.py
+        volumeMounts:
+        - name: scripts
+          mountPath: /scripts
+        - name: config
+          mountPath: /config
+        - name: reports
+          mountPath: /reports
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
+        env:
+        - name: PYTHONPATH
+          value: "/scripts"
+
+      volumes:
+      - name: scripts
+        configMap:
+          name: resource-optimization-config
+          items:
+          - key: optimizer.py
+            path: optimizer.py
+      - name: config
+        configMap:
+          name: resource-optimization-config
+          items:
+          - key: optimization-config.yaml
+            path: optimization-config.yaml
+      - name: reports
+        persistentVolumeClaim:
+          claimName: optimization-reports-pvc
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: optimization-reports-pvc
+  namespace: laser-engraving
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: resource-optimizer
+  namespace: laser-engraving
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: resource-optimizer
+rules:
+- apiGroups: ["apps"]
+  resources: ["deployments"]
+  verbs: ["get", "list", "patch", "update"]
+- apiGroups: ["autoscaling"]
+  resources: ["horizontalpodautoscalers"]
+  verbs: ["get", "list", "patch", "update"]
+- apiGroups: ["metrics.k8s.io"]
+  resources: ["nodes", "pods"]
+  verbs: ["get", "list"]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: resource-optimizer
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: resource-optimizer
+subjects:
+- kind: ServiceAccount
+  name: resource-optimizer
+  namespace: laser-engraving
+
+---
+# Capacity Planning Job - runs weekly
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: capacity-planner
+  namespace: laser-engraving
+spec:
+  schedule: "0 2 * * 0"  # Every Sunday at 2 AM
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          serviceAccountName: resource-optimizer
+          containers:
+          - name: capacity-planner
+            image: python:3.11-slim
+            command:
+            - /bin/bash
+            - -c
+            - |
+              pip install kubernetes prometheus-api-client numpy pandas scikit-learn
+              cat > /tmp/capacity_planner.py << 'EOF'
+              #!/usr/bin/env python3
+              import json
+              import time
+              from datetime import datetime, timedelta
+              import numpy as np
+              import pandas as pd
+              from sklearn.linear_model import LinearRegression
+              from sklearn.preprocessing import PolynomialFeatures
+              from prometheus_api_client import PrometheusConnect
+              import logging
+
+              logging.basicConfig(level=logging.INFO)
+              logger = logging.getLogger(__name__)
+
+              class CapacityPlanner:
+                  def __init__(self):
+                      self.prometheus = PrometheusConnect(url="http://prometheus:9090")
+
+                  def collect_historical_data(self, days=30):
+                      """Collect 30 days of historical data."""
+                      end_time = time.time()
+                      start_time = end_time - (days * 24 * 3600)
+
+                      queries = {
+                          'cpu_usage': 'avg(rate(container_cpu_usage_seconds_total[5m]))',
+                          'memory_usage': 'avg(container_memory_working_set_bytes)',
+                          'request_rate': 'sum(rate(http_requests_total[5m]))',
+                          'active_users': 'sum(websocket_connections_active)'
+                      }
+
+                      data = {}
+                      for metric, query in queries.items():
+                          result = self.prometheus.custom_query_range(
+                              query, start_time=start_time, end_time=end_time, step=3600
+                          )
+                          if result:
+                              timestamps = [r[0] for r in result[0]['values']]
+                              values = [float(r[1]) for r in result[0]['values']]
+                              data[metric] = pd.Series(values, index=pd.to_datetime(timestamps, unit='s'))
+
+                      return pd.DataFrame(data)
+
+                  def forecast_demand(self, data, days_ahead=30):
+                      """Forecast resource demand using polynomial regression."""
+                      forecasts = {}
+
+                      for metric in data.columns:
+                          if data[metric].isnull().all():
+                              continue
+
+                          # Prepare data
+                          y = data[metric].dropna()
+                          X = np.arange(len(y)).reshape(-1, 1)
+
+                          # Polynomial features for trend capture
+                          poly_features = PolynomialFeatures(degree=2)
+                          X_poly = poly_features.fit_transform(X)
+
+                          # Fit model
+                          model = LinearRegression()
+                          model.fit(X_poly, y)
+
+                          # Forecast
+                          future_X = np.arange(len(y), len(y) + days_ahead * 24).reshape(-1, 1)
+                          future_X_poly = poly_features.transform(future_X)
+                          forecast = model.predict(future_X_poly)
+
+                          forecasts[metric] = {
+                              'values': forecast.tolist(),
+                              'trend': 'increasing' if forecast[-1] > forecast[0] else 'decreasing',
+                              'growth_rate': (forecast[-1] - forecast[0]) / forecast[0] if forecast[0] != 0 else 0
+                          }
+
+                      return forecasts
+
+                  def calculate_capacity_requirements(self, forecasts):
+                      """Calculate infrastructure capacity requirements."""
+                      requirements = {
+                          'current_date': datetime.utcnow().isoformat(),
+                          'forecast_period': '30 days',
+                          'recommendations': {}
+                      }
+
+                      # CPU capacity planning
+                      if 'cpu_usage' in forecasts:
+                          cpu_forecast = forecasts['cpu_usage']
+                          peak_cpu = max(cpu_forecast['values'])
+                          requirements['recommendations']['cpu'] = {
+                              'current_peak': peak_cpu,
+                              'safety_margin': 0.2,
+                              'recommended_capacity': peak_cpu * 1.2,
+                              'additional_nodes_needed': max(0, int((peak_cpu * 1.2 - 4) / 4))  # Assuming 4 CPU per node
+                          }
+
+                      # Memory capacity planning
+                      if 'memory_usage' in forecasts:
+                          memory_forecast = forecasts['memory_usage']
+                          peak_memory = max(memory_forecast['values'])
+                          requirements['recommendations']['memory'] = {
+                              'current_peak_gb': peak_memory / (1024**3),
+                              'recommended_capacity_gb': (peak_memory * 1.3) / (1024**3),
+                              'additional_memory_needed_gb': max(0, (peak_memory * 1.3 - 16 * 1024**3) / (1024**3))
+                          }
+
+                      # Request rate planning
+                      if 'request_rate' in forecasts:
+                          rps_forecast = forecasts['request_rate']
+                          peak_rps = max(rps_forecast['values'])
+                          requirements['recommendations']['scaling'] = {
+                              'peak_rps': peak_rps,
+                              'rps_per_pod': 100,  # Assumed capacity per pod
+                              'recommended_min_replicas': max(2, int(peak_rps / 100 * 0.7)),
+                              'recommended_max_replicas': int(peak_rps / 100 * 1.5)
+                          }
+
+                      return requirements
+
+                  def generate_capacity_report(self):
+                      """Generate comprehensive capacity planning report."""
+                      logger.info("Starting capacity planning analysis")
+
+                      # Collect data
+                      historical_data = self.collect_historical_data(30)
+                      if historical_data.empty:
+                          logger.error("No historical data available")
+                          return
+
+                      # Generate forecasts
+                      forecasts = self.forecast_demand(historical_data, 30)
+
+                      # Calculate requirements
+                      requirements = self.calculate_capacity_requirements(forecasts)
+
+                      # Add growth analysis
+                      requirements['growth_analysis'] = {}
+                      for metric, forecast in forecasts.items():
+                          requirements['growth_analysis'][metric] = {
+                              'growth_rate_percent': forecast['growth_rate'] * 100,
+                              'trend': forecast['trend'],
+                              'concern_level': 'high' if abs(forecast['growth_rate']) > 0.5 else 'medium' if abs(forecast['growth_rate']) > 0.2 else 'low'
+                          }
+
+                      # Add cost estimates
+                      requirements['cost_estimates'] = {
+                          'cpu_cost_per_core_month': 50,
+                          'memory_cost_per_gb_month': 10,
+                          'estimated_monthly_increase': 0
+                      }
+
+                      if 'cpu' in requirements['recommendations']:
+                          cpu_increase = requirements['recommendations']['cpu']['additional_nodes_needed'] * 4
+                          requirements['cost_estimates']['estimated_monthly_increase'] += cpu_increase * 50
+
+                      if 'memory' in requirements['recommendations']:
+                          memory_increase = requirements['recommendations']['memory']['additional_memory_needed_gb']
+                          requirements['cost_estimates']['estimated_monthly_increase'] += memory_increase * 10
+
+                      # Save report
+                      report_filename = f'/reports/capacity-report-{int(time.time())}.json'
+                      with open(report_filename, 'w') as f:
+                          json.dump(requirements, f, indent=2, default=str)
+
+                      logger.info(f"Capacity planning report generated: {report_filename}")
+                      print(json.dumps(requirements, indent=2, default=str))
+
+              if __name__ == '__main__':
+                  planner = CapacityPlanner()
+                  planner.generate_capacity_report()
+              EOF
+
+              python /tmp/capacity_planner.py
+            volumeMounts:
+            - name: reports
+              mountPath: /reports
+          volumes:
+          - name: reports
+            persistentVolumeClaim:
+              claimName: optimization-reports-pvc
+          restartPolicy: OnFailure

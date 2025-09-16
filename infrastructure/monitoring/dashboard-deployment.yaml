@@ -1,0 +1,942 @@
+# Performance Monitoring Dashboard Deployment
+# Comprehensive dashboard setup with multiple visualization tools
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: performance-dashboards
+  namespace: laser-engraving
+data:
+  infrastructure-dashboard.json: |
+    {
+      "dashboard": {
+        "id": null,
+        "title": "Infrastructure Performance Dashboard",
+        "tags": ["infrastructure", "performance", "monitoring"],
+        "style": "dark",
+        "timezone": "browser",
+        "editable": true,
+        "graphTooltip": 1,
+        "time": {
+          "from": "now-24h",
+          "to": "now"
+        },
+        "timepicker": {
+          "refresh_intervals": ["5s", "10s", "30s", "1m", "5m", "15m", "30m", "1h", "2h", "1d"],
+          "time_options": ["5m", "15m", "1h", "6h", "12h", "24h", "2d", "7d", "30d"]
+        },
+        "refresh": "30s",
+        "panels": [
+          {
+            "id": 1,
+            "title": "System Overview",
+            "type": "stat",
+            "targets": [
+              {
+                "expr": "up{job=\"backend-api\"}",
+                "legendFormat": "Backend Status",
+                "refId": "A"
+              },
+              {
+                "expr": "up{job=\"frontend-app\"}",
+                "legendFormat": "Frontend Status",
+                "refId": "B"
+              },
+              {
+                "expr": "up{job=\"prometheus\"}",
+                "legendFormat": "Prometheus Status",
+                "refId": "C"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "mappings": [
+                  {"options": {"0": {"text": "DOWN", "color": "red"}}, "type": "value"},
+                  {"options": {"1": {"text": "UP", "color": "green"}}, "type": "value"}
+                ],
+                "thresholds": {
+                  "steps": [
+                    {"color": "red", "value": null},
+                    {"color": "green", "value": 1}
+                  ]
+                }
+              }
+            },
+            "gridPos": {"h": 8, "w": 24, "x": 0, "y": 0}
+          },
+          {
+            "id": 2,
+            "title": "Request Rate & Response Times",
+            "type": "timeseries",
+            "targets": [
+              {
+                "expr": "sum(rate(http_requests_total[5m]))",
+                "legendFormat": "Requests/sec",
+                "refId": "A"
+              },
+              {
+                "expr": "histogram_quantile(0.95, rate(http_request_duration_seconds_bucket[5m]))",
+                "legendFormat": "95th Percentile Response Time",
+                "refId": "B"
+              },
+              {
+                "expr": "histogram_quantile(0.99, rate(http_request_duration_seconds_bucket[5m]))",
+                "legendFormat": "99th Percentile Response Time",
+                "refId": "C"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "custom": {"axisPlacement": "auto"},
+                "color": {"mode": "palette-classic"},
+                "unit": "short"
+              },
+              "overrides": [
+                {
+                  "matcher": {"id": "byRegexp", "options": "Response Time"},
+                  "properties": [
+                    {"id": "unit", "value": "s"},
+                    {"id": "custom.axisPlacement", "value": "right"}
+                  ]
+                }
+              ]
+            },
+            "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8}
+          },
+          {
+            "id": 3,
+            "title": "Error Rates",
+            "type": "timeseries",
+            "targets": [
+              {
+                "expr": "sum(rate(http_requests_total{status=~\"4..\"}[5m])) / sum(rate(http_requests_total[5m]))",
+                "legendFormat": "4xx Error Rate",
+                "refId": "A"
+              },
+              {
+                "expr": "sum(rate(http_requests_total{status=~\"5..\"}[5m])) / sum(rate(http_requests_total[5m]))",
+                "legendFormat": "5xx Error Rate",
+                "refId": "B"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "unit": "percentunit",
+                "min": 0,
+                "thresholds": {
+                  "steps": [
+                    {"color": "green", "value": null},
+                    {"color": "yellow", "value": 0.01},
+                    {"color": "red", "value": 0.05}
+                  ]
+                }
+              }
+            },
+            "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8}
+          },
+          {
+            "id": 4,
+            "title": "CPU & Memory Usage",
+            "type": "timeseries",
+            "targets": [
+              {
+                "expr": "avg(rate(container_cpu_usage_seconds_total[5m]) * 100)",
+                "legendFormat": "CPU Usage %",
+                "refId": "A"
+              },
+              {
+                "expr": "avg(container_memory_working_set_bytes / container_spec_memory_limit_bytes * 100)",
+                "legendFormat": "Memory Usage %",
+                "refId": "B"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "unit": "percent",
+                "min": 0,
+                "max": 100,
+                "thresholds": {
+                  "steps": [
+                    {"color": "green", "value": null},
+                    {"color": "yellow", "value": 70},
+                    {"color": "red", "value": 90}
+                  ]
+                }
+              }
+            },
+            "gridPos": {"h": 8, "w": 12, "x": 0, "y": 16}
+          },
+          {
+            "id": 5,
+            "title": "Network I/O",
+            "type": "timeseries",
+            "targets": [
+              {
+                "expr": "sum(rate(container_network_receive_bytes_total[5m]))",
+                "legendFormat": "Network In",
+                "refId": "A"
+              },
+              {
+                "expr": "sum(rate(container_network_transmit_bytes_total[5m]))",
+                "legendFormat": "Network Out",
+                "refId": "B"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "unit": "binBps",
+                "color": {"mode": "palette-classic"}
+              }
+            },
+            "gridPos": {"h": 8, "w": 12, "x": 12, "y": 16}
+          },
+          {
+            "id": 6,
+            "title": "Pod Status",
+            "type": "stat",
+            "targets": [
+              {
+                "expr": "count(kube_pod_status_phase{phase=\"Running\", namespace=\"laser-engraving\"})",
+                "legendFormat": "Running Pods",
+                "refId": "A"
+              },
+              {
+                "expr": "count(kube_pod_status_phase{phase=\"Pending\", namespace=\"laser-engraving\"})",
+                "legendFormat": "Pending Pods",
+                "refId": "B"
+              },
+              {
+                "expr": "count(kube_pod_status_phase{phase=\"Failed\", namespace=\"laser-engraving\"})",
+                "legendFormat": "Failed Pods",
+                "refId": "C"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "color": {"mode": "thresholds"},
+                "thresholds": {
+                  "steps": [
+                    {"color": "green", "value": null},
+                    {"color": "red", "value": 1}
+                  ]
+                }
+              },
+              "overrides": [
+                {
+                  "matcher": {"id": "byName", "options": "Running Pods"},
+                  "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "green"}}]
+                },
+                {
+                  "matcher": {"id": "byName", "options": "Failed Pods"},
+                  "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "red"}}]
+                }
+              ]
+            },
+            "gridPos": {"h": 8, "w": 8, "x": 0, "y": 24}
+          },
+          {
+            "id": 7,
+            "title": "Disk Usage",
+            "type": "gauge",
+            "targets": [
+              {
+                "expr": "avg((node_filesystem_size_bytes - node_filesystem_avail_bytes) / node_filesystem_size_bytes * 100)",
+                "legendFormat": "Disk Usage %",
+                "refId": "A"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "unit": "percent",
+                "min": 0,
+                "max": 100,
+                "thresholds": {
+                  "steps": [
+                    {"color": "green", "value": null},
+                    {"color": "yellow", "value": 70},
+                    {"color": "red", "value": 85}
+                  ]
+                }
+              }
+            },
+            "gridPos": {"h": 8, "w": 8, "x": 8, "y": 24}
+          },
+          {
+            "id": 8,
+            "title": "Top Endpoints by Request Volume",
+            "type": "table",
+            "targets": [
+              {
+                "expr": "topk(10, sum(rate(http_requests_total[5m])) by (endpoint))",
+                "legendFormat": "",
+                "refId": "A",
+                "format": "table"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "custom": {
+                  "displayMode": "list",
+                  "filterable": false
+                }
+              }
+            },
+            "gridPos": {"h": 8, "w": 8, "x": 16, "y": 24}
+          }
+        ]
+      }
+    }
+
+  application-dashboard.json: |
+    {
+      "dashboard": {
+        "id": null,
+        "title": "Application Performance Dashboard",
+        "tags": ["application", "business", "performance"],
+        "style": "dark",
+        "timezone": "browser",
+        "time": {
+          "from": "now-6h",
+          "to": "now"
+        },
+        "refresh": "1m",
+        "panels": [
+          {
+            "id": 1,
+            "title": "Box Generation Metrics",
+            "type": "timeseries",
+            "targets": [
+              {
+                "expr": "rate(box_generation_requests_total[5m])",
+                "legendFormat": "Box Generations/sec",
+                "refId": "A"
+              },
+              {
+                "expr": "avg(box_generation_duration_seconds)",
+                "legendFormat": "Avg Generation Time",
+                "refId": "B"
+              },
+              {
+                "expr": "histogram_quantile(0.95, rate(box_generation_duration_seconds_bucket[5m]))",
+                "legendFormat": "95th Percentile Generation Time",
+                "refId": "C"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "unit": "short",
+                "color": {"mode": "palette-classic"}
+              },
+              "overrides": [
+                {
+                  "matcher": {"id": "byRegexp", "options": "Time"},
+                  "properties": [
+                    {"id": "unit", "value": "s"},
+                    {"id": "custom.axisPlacement", "value": "right"}
+                  ]
+                }
+              ]
+            },
+            "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0}
+          },
+          {
+            "id": 2,
+            "title": "Image Processing Queue",
+            "type": "timeseries",
+            "targets": [
+              {
+                "expr": "image_processing_queue_pending",
+                "legendFormat": "Queue Size",
+                "refId": "A"
+              },
+              {
+                "expr": "rate(image_processing_completed_total[5m])",
+                "legendFormat": "Processing Rate",
+                "refId": "B"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "unit": "short",
+                "color": {"mode": "palette-classic"}
+              }
+            },
+            "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0}
+          },
+          {
+            "id": 3,
+            "title": "User Activity",
+            "type": "timeseries",
+            "targets": [
+              {
+                "expr": "websocket_connections_active",
+                "legendFormat": "Active WebSocket Connections",
+                "refId": "A"
+              },
+              {
+                "expr": "rate(authentication_success_total[5m])",
+                "legendFormat": "Successful Logins/min",
+                "refId": "B"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "unit": "short",
+                "color": {"mode": "palette-classic"}
+              }
+            },
+            "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8}
+          },
+          {
+            "id": 4,
+            "title": "Database Performance",
+            "type": "timeseries",
+            "targets": [
+              {
+                "expr": "avg(database_query_duration_seconds)",
+                "legendFormat": "Avg Query Duration",
+                "refId": "A"
+              },
+              {
+                "expr": "database_connections_active",
+                "legendFormat": "Active Connections",
+                "refId": "B"
+              },
+              {
+                "expr": "rate(database_queries_total[5m])",
+                "legendFormat": "Queries/sec",
+                "refId": "C"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "unit": "short",
+                "color": {"mode": "palette-classic"}
+              },
+              "overrides": [
+                {
+                  "matcher": {"id": "byName", "options": "Avg Query Duration"},
+                  "properties": [{"id": "unit", "value": "s"}]
+                }
+              ]
+            },
+            "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8}
+          },
+          {
+            "id": 5,
+            "title": "Feature Usage Breakdown",
+            "type": "piechart",
+            "targets": [
+              {
+                "expr": "sum(rate(feature_usage_total[1h])) by (feature)",
+                "legendFormat": "{{feature}}",
+                "refId": "A"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "unit": "short",
+                "color": {"mode": "palette-classic"}
+              }
+            },
+            "gridPos": {"h": 8, "w": 8, "x": 0, "y": 16}
+          },
+          {
+            "id": 6,
+            "title": "Cache Performance",
+            "type": "stat",
+            "targets": [
+              {
+                "expr": "cache_hit_ratio",
+                "legendFormat": "Hit Ratio",
+                "refId": "A"
+              },
+              {
+                "expr": "sum(rate(cache_operations_total{result=\"hit\"}[5m])) / sum(rate(cache_operations_total[5m]))",
+                "legendFormat": "Current Hit Rate",
+                "refId": "B"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "unit": "percentunit",
+                "thresholds": {
+                  "steps": [
+                    {"color": "red", "value": null},
+                    {"color": "yellow", "value": 0.7},
+                    {"color": "green", "value": 0.9}
+                  ]
+                }
+              }
+            },
+            "gridPos": {"h": 8, "w": 8, "x": 8, "y": 16}
+          },
+          {
+            "id": 7,
+            "title": "Error Breakdown by Endpoint",
+            "type": "table",
+            "targets": [
+              {
+                "expr": "sum(rate(http_requests_total{status=~\"[45]..\"}[5m])) by (endpoint, status)",
+                "legendFormat": "",
+                "refId": "A",
+                "format": "table"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "custom": {
+                  "displayMode": "list",
+                  "filterable": true
+                }
+              }
+            },
+            "gridPos": {"h": 8, "w": 8, "x": 16, "y": 16}
+          }
+        ]
+      }
+    }
+
+  sla-dashboard.json: |
+    {
+      "dashboard": {
+        "id": null,
+        "title": "SLA & Performance Targets Dashboard",
+        "tags": ["sla", "performance", "targets"],
+        "style": "dark",
+        "timezone": "browser",
+        "time": {
+          "from": "now-7d",
+          "to": "now"
+        },
+        "refresh": "5m",
+        "panels": [
+          {
+            "id": 1,
+            "title": "SLA Compliance Overview",
+            "type": "stat",
+            "targets": [
+              {
+                "expr": "avg_over_time((1 - (sum(rate(http_requests_total{status=~\"5..\"}[5m])) / sum(rate(http_requests_total[5m]))))[7d:])",
+                "legendFormat": "Availability (7 days)",
+                "refId": "A"
+              },
+              {
+                "expr": "avg_over_time((histogram_quantile(0.95, rate(http_request_duration_seconds_bucket[5m])) < 2)[7d:])",
+                "legendFormat": "Response Time SLA",
+                "refId": "B"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "unit": "percentunit",
+                "thresholds": {
+                  "steps": [
+                    {"color": "red", "value": null},
+                    {"color": "yellow", "value": 0.99},
+                    {"color": "green", "value": 0.995}
+                  ]
+                }
+              }
+            },
+            "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0}
+          },
+          {
+            "id": 2,
+            "title": "Performance Targets vs Actual",
+            "type": "timeseries",
+            "targets": [
+              {
+                "expr": "histogram_quantile(0.95, rate(http_request_duration_seconds_bucket[5m]))",
+                "legendFormat": "Actual P95 Response Time",
+                "refId": "A"
+              },
+              {
+                "expr": "vector(2.0)",
+                "legendFormat": "SLA Target (2s)",
+                "refId": "B"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "unit": "s",
+                "color": {"mode": "palette-classic"}
+              }
+            },
+            "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0}
+          },
+          {
+            "id": 3,
+            "title": "Monthly SLA Report",
+            "type": "table",
+            "targets": [
+              {
+                "expr": "avg_over_time((1 - (sum(rate(http_requests_total{status=~\"5..\"}[1h])) / sum(rate(http_requests_total[1h]))))[30d:1d])",
+                "legendFormat": "",
+                "refId": "A",
+                "format": "table"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "custom": {
+                  "displayMode": "list"
+                }
+              }
+            },
+            "gridPos": {"h": 8, "w": 24, "x": 0, "y": 8}
+          }
+        ]
+      }
+    }
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dashboard-server
+  namespace: laser-engraving
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: dashboard-server
+  template:
+    metadata:
+      labels:
+        app: dashboard-server
+    spec:
+      containers:
+      - name: dashboard-server
+        image: python:3.11-slim
+        command:
+        - /bin/bash
+        - -c
+        - |
+          pip install fastapi uvicorn jinja2 python-multipart
+          cat > /tmp/dashboard_server.py << 'EOF'
+          from fastapi import FastAPI, HTTPException, Request
+          from fastapi.responses import HTMLResponse, JSONResponse
+          from fastapi.staticfiles import StaticFiles
+          from fastapi.templating import Jinja2Templates
+          import json
+          import os
+          import glob
+          from datetime import datetime
+          import aiohttp
+
+          app = FastAPI(title="Performance Dashboard Server")
+          templates = Jinja2Templates(directory="/templates")
+
+          @app.get("/", response_class=HTMLResponse)
+          async def dashboard_home(request: Request):
+              return templates.TemplateResponse("index.html", {"request": request})
+
+          @app.get("/api/dashboards")
+          async def list_dashboards():
+              dashboard_files = glob.glob("/dashboards/*.json")
+              dashboards = []
+              for file in dashboard_files:
+                  with open(file, 'r') as f:
+                      dashboard = json.load(f)
+                      dashboards.append({
+                          "id": os.path.basename(file).replace('.json', ''),
+                          "title": dashboard.get("dashboard", {}).get("title", "Unknown"),
+                          "tags": dashboard.get("dashboard", {}).get("tags", [])
+                      })
+              return {"dashboards": dashboards}
+
+          @app.get("/api/dashboards/{dashboard_id}")
+          async def get_dashboard(dashboard_id: str):
+              file_path = f"/dashboards/{dashboard_id}.json"
+              if not os.path.exists(file_path):
+                  raise HTTPException(status_code=404, detail="Dashboard not found")
+
+              with open(file_path, 'r') as f:
+                  dashboard = json.load(f)
+
+              return dashboard
+
+          @app.get("/api/metrics/query")
+          async def query_metrics(query: str):
+              try:
+                  async with aiohttp.ClientSession() as session:
+                      async with session.get(f"http://prometheus:9090/api/v1/query?query={query}") as response:
+                          data = await response.json()
+                          return data
+              except Exception as e:
+                  raise HTTPException(status_code=500, detail=str(e))
+
+          @app.get("/api/health/summary")
+          async def health_summary():
+              try:
+                  async with aiohttp.ClientSession() as session:
+                      async with session.get("http://health-monitor-api:8080/health/summary") as response:
+                          if response.status == 200:
+                              data = await response.json()
+                              return data
+                          else:
+                              return {"status": "unavailable"}
+              except Exception:
+                  return {"status": "unavailable"}
+
+          if __name__ == "__main__":
+              import uvicorn
+              uvicorn.run(app, host="0.0.0.0", port=8080)
+          EOF
+
+          # Create templates directory
+          mkdir -p /templates
+
+          cat > /templates/index.html << 'EOF'
+          <!DOCTYPE html>
+          <html>
+          <head>
+              <title>Performance Monitoring Dashboard</title>
+              <meta charset="utf-8">
+              <meta name="viewport" content="width=device-width, initial-scale=1">
+              <style>
+                  body { font-family: Arial, sans-serif; margin: 0; padding: 20px; background: #1a1a1a; color: #fff; }
+                  .header { background: #333; padding: 20px; border-radius: 5px; margin-bottom: 20px; }
+                  .dashboard-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+                  .dashboard-card { background: #2a2a2a; padding: 20px; border-radius: 5px; border: 1px solid #444; }
+                  .dashboard-card h3 { margin-top: 0; color: #4a9eff; }
+                  .status { padding: 5px 10px; border-radius: 3px; font-size: 12px; }
+                  .status.healthy { background: #28a745; }
+                  .status.warning { background: #ffc107; color: #000; }
+                  .status.unhealthy { background: #dc3545; }
+                  .metric { display: flex; justify-content: space-between; margin: 10px 0; }
+                  .metric-value { font-weight: bold; color: #4a9eff; }
+                  button { background: #4a9eff; color: white; border: none; padding: 10px 20px; border-radius: 3px; cursor: pointer; }
+                  button:hover { background: #357abd; }
+              </style>
+          </head>
+          <body>
+              <div class="header">
+                  <h1>Laser Engraving Suite - Performance Monitoring</h1>
+                  <p>Real-time performance metrics and system health monitoring</p>
+              </div>
+
+              <div class="dashboard-grid">
+                  <div class="dashboard-card">
+                      <h3>System Health</h3>
+                      <div id="health-status">Loading...</div>
+                      <button onclick="refreshHealth()">Refresh Health</button>
+                  </div>
+
+                  <div class="dashboard-card">
+                      <h3>Available Dashboards</h3>
+                      <div id="dashboards-list">Loading...</div>
+                  </div>
+
+                  <div class="dashboard-card">
+                      <h3>Quick Metrics</h3>
+                      <div id="quick-metrics">Loading...</div>
+                      <button onclick="refreshMetrics()">Refresh Metrics</button>
+                  </div>
+
+                  <div class="dashboard-card">
+                      <h3>Actions</h3>
+                      <button onclick="window.open('http://grafana:3000', '_blank')">Open Grafana</button><br><br>
+                      <button onclick="window.open('http://prometheus:9090', '_blank')">Open Prometheus</button><br><br>
+                      <button onclick="window.open('http://health-monitor-api:8080/health/latest', '_blank')">Health Report</button>
+                  </div>
+              </div>
+
+              <script>
+                  async function refreshHealth() {
+                      const response = await fetch('/api/health/summary');
+                      const health = await response.json();
+
+                      let statusClass = health.overall_status || 'unknown';
+                      let html = `<div class="status ${statusClass}">${health.overall_status || 'Unknown'}</div>`;
+
+                      if (health.summary) {
+                          html += `<div class="metric"><span>Total Checks:</span><span class="metric-value">${health.summary.total_checks}</span></div>`;
+                          html += `<div class="metric"><span>Healthy:</span><span class="metric-value">${health.summary.healthy}</span></div>`;
+                          html += `<div class="metric"><span>Health %:</span><span class="metric-value">${health.summary.health_percentage}%</span></div>`;
+                      }
+
+                      document.getElementById('health-status').innerHTML = html;
+                  }
+
+                  async function loadDashboards() {
+                      const response = await fetch('/api/dashboards');
+                      const data = await response.json();
+
+                      let html = '';
+                      data.dashboards.forEach(dashboard => {
+                          html += `<div style="margin-bottom: 10px;">`;
+                          html += `<strong>${dashboard.title}</strong><br>`;
+                          html += `<small>${dashboard.tags.join(', ')}</small><br>`;
+                          html += `<button onclick="openGrafanaDashboard('${dashboard.id}')">Open</button>`;
+                          html += `</div>`;
+                      });
+
+                      document.getElementById('dashboards-list').innerHTML = html;
+                  }
+
+                  async function refreshMetrics() {
+                      const queries = [
+                          'up',
+                          'sum(rate(http_requests_total[5m]))',
+                          'histogram_quantile(0.95, rate(http_request_duration_seconds_bucket[5m]))'
+                      ];
+
+                      let html = '';
+                      for (const query of queries) {
+                          try {
+                              const response = await fetch(`/api/metrics/query?query=${encodeURIComponent(query)}`);
+                              const data = await response.json();
+
+                              if (data.data && data.data.result && data.data.result.length > 0) {
+                                  const value = data.data.result[0].value[1];
+                                  const metric = query.length > 30 ? query.substring(0, 30) + '...' : query;
+                                  html += `<div class="metric"><span>${metric}:</span><span class="metric-value">${parseFloat(value).toFixed(3)}</span></div>`;
+                              }
+                          } catch (e) {
+                              console.error('Error querying metric:', query, e);
+                          }
+                      }
+
+                      document.getElementById('quick-metrics').innerHTML = html || 'No metrics available';
+                  }
+
+                  function openGrafanaDashboard(dashboardId) {
+                      window.open(`http://grafana:3000/d/${dashboardId}`, '_blank');
+                  }
+
+                  // Initial load
+                  refreshHealth();
+                  loadDashboards();
+                  refreshMetrics();
+
+                  // Auto-refresh every 30 seconds
+                  setInterval(() => {
+                      refreshHealth();
+                      refreshMetrics();
+                  }, 30000);
+              </script>
+          </body>
+          </html>
+          EOF
+
+          python /tmp/dashboard_server.py
+        ports:
+        - containerPort: 8080
+        volumeMounts:
+        - name: dashboards
+          mountPath: /dashboards
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
+
+      volumes:
+      - name: dashboards
+        configMap:
+          name: performance-dashboards
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dashboard-server
+  namespace: laser-engraving
+spec:
+  selector:
+    app: dashboard-server
+  ports:
+  - port: 8080
+    targetPort: 8080
+  type: ClusterIP
+
+---
+# Ingress for dashboard access
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: monitoring-dashboards
+  namespace: laser-engraving
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+spec:
+  rules:
+  - host: monitoring.laser-engraving.example.com
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: dashboard-server
+            port:
+              number: 8080
+      - path: /grafana
+        pathType: Prefix
+        backend:
+          service:
+            name: grafana
+            port:
+              number: 3000
+      - path: /prometheus
+        pathType: Prefix
+        backend:
+          service:
+            name: prometheus
+            port:
+              number: 9090
+
+---
+# Dashboard Auto-Import Job
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: import-dashboards
+  namespace: laser-engraving
+spec:
+  template:
+    spec:
+      containers:
+      - name: dashboard-importer
+        image: curlimages/curl:latest
+        command:
+        - /bin/sh
+        - -c
+        - |
+          # Wait for Grafana to be ready
+          until curl -f http://grafana:3000/api/health; do
+            echo "Waiting for Grafana..."
+            sleep 10
+          done
+
+          # Import dashboards
+          for dashboard in /dashboards/*.json; do
+            if [ -f "$dashboard" ]; then
+              echo "Importing $(basename $dashboard)..."
+              curl -X POST \
+                -H "Content-Type: application/json" \
+                -d @"$dashboard" \
+                http://admin:${GRAFANA_ADMIN_PASSWORD}@grafana:3000/api/dashboards/db
+            fi
+          done
+
+          echo "Dashboard import completed"
+        env:
+        - name: GRAFANA_ADMIN_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: laser-engraving-secrets
+              key: GRAFANA_ADMIN_PASSWORD
+        volumeMounts:
+        - name: dashboards
+          mountPath: /dashboards
+      volumes:
+      - name: dashboards
+        configMap:
+          name: performance-dashboards
+      restartPolicy: OnFailure
+  backoffLimit: 5

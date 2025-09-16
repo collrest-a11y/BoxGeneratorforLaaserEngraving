@@ -76,7 +76,37 @@ export interface ApiError {
 // Box Designer types
 export type UnitType = 'mm' | 'cm' | 'in' | 'ft';
 
-export type JointType = 'finger' | 'dado' | 'rabbet' | 'box' | 'dovetail';
+export type JointType = 'finger' | 'dado' | 'rabbet' | 'box' | 'dovetail' | 'mortise' | 'tenon' | 'custom';
+
+// Advanced hinge types
+export type HingeType = 'piano' | 'butt' | 'living' | 'invisible' | 'continuous';
+
+export interface HingeConfiguration {
+  type: HingeType;
+  length: number;
+  pinHoleDiameter?: number; // For piano hinges
+  leafWidth?: number; // For butt hinges
+  flexPattern?: LivingHingePattern; // For living hinges
+  mountingHoles?: MountingHole[];
+  clearance: number; // Operating clearance
+  material?: string; // Hinge material (metal, plastic, etc.)
+}
+
+// Living hinge patterns
+export type LivingHingePattern = 'straight' | 'curved' | 'honeycomb' | 'wave' | 'custom';
+
+export interface LivingHingeConfig {
+  pattern: LivingHingePattern;
+  cutWidth: number; // Width of each cut
+  spacing: number; // Spacing between cuts
+  bendRadius: number; // Target bend radius
+  flexibility: number; // 0-1 flexibility rating
+  stressAnalysis?: {
+    maxStress: number; // MPa
+    safetyFactor: number;
+    fatigueRating: number; // cycles
+  };
+}
 
 export interface BoxDimensions {
   length: number;
@@ -256,6 +286,158 @@ export interface LaserCalculatorState {
   searchTerm: string;
   selectedCategory?: LaserMaterial['category'];
   favoritePresets: string[];
+}
+
+// Advanced Box Designer Types for Issue #6
+export interface MountingHole {
+  x: number;
+  y: number;
+  diameter: number;
+  countersink?: number;
+}
+
+export interface DividerSystem {
+  type: 'grid' | 'custom' | 'removable';
+  gridConfig?: {
+    rows: number;
+    columns: number;
+    cellWidth?: number;
+    cellHeight?: number;
+    pattern: 'rectangular' | 'hexagonal';
+  };
+  customCompartments?: Compartment[];
+  removableInserts?: RemovableInsert[];
+  material?: BoxMaterial; // Can be different from main box material
+}
+
+export interface Compartment {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  depth?: number;
+  label?: string;
+}
+
+export interface RemovableInsert {
+  id: string;
+  compartments: Compartment[];
+  tolerance: number; // Press-fit tolerance
+  tabDesign?: {
+    hasTab: boolean;
+    tabWidth: number;
+    tabHeight: number;
+  };
+}
+
+export interface ComplexGeometry {
+  curves: BezierCurve[];
+  organicShapes: OrganicShape[];
+  interlockingSystems: InterlockingSystem[];
+  artisticElements: ArtisticElement[];
+}
+
+export interface BezierCurve {
+  id: string;
+  controlPoints: { x: number; y: number }[];
+  segments: number;
+  developable: boolean; // Can be flattened for laser cutting
+}
+
+export interface OrganicShape {
+  id: string;
+  shapeType: 'parametric' | 'imported' | 'hand-drawn';
+  parameters?: { [key: string]: number };
+  pathData: string; // SVG path data
+  manufacturabilityCheck: {
+    isValid: boolean;
+    minRadius: number;
+    warnings: string[];
+  };
+}
+
+export interface InterlockingSystem {
+  id: string;
+  systemType: 'puzzle' | 'modular' | 'assembly';
+  parts: InterlockingPart[];
+  assemblyInstructions: AssemblyStep[];
+}
+
+export interface InterlockingPart {
+  id: string;
+  name: string;
+  pathData: string;
+  connections: Connection[];
+  quantity: number;
+}
+
+export interface Connection {
+  type: 'tab' | 'slot' | 'pin' | 'friction';
+  position: { x: number; y: number };
+  size: { width: number; height: number };
+  tolerance: number;
+  connectsTo: string[]; // IDs of compatible parts
+}
+
+export interface AssemblyStep {
+  stepNumber: number;
+  instruction: string;
+  partIds: string[];
+  illustration?: string; // Base64 or URL to illustration
+}
+
+export interface ArtisticElement {
+  id: string;
+  type: 'pattern' | 'filigree' | 'cutout' | 'inlay';
+  pathData: string;
+  structural: boolean; // Whether it affects structural integrity
+  layer: 'background' | 'foreground' | 'overlay';
+}
+
+export interface AdvancedBoxPanel extends BoxPanel {
+  advancedFeatures?: {
+    hingeAttachments?: HingeConfiguration[];
+    livingHingeRegions?: LivingHingeRegion[];
+    complexCuts?: ComplexCut[];
+    assemblyMarkers?: AssemblyMarker[];
+  };
+}
+
+export interface LivingHingeRegion {
+  id: string;
+  startPoint: { x: number; y: number };
+  endPoint: { x: number; y: number };
+  config: LivingHingeConfig;
+  bendDirection: 'up' | 'down' | 'left' | 'right';
+}
+
+export interface ComplexCut {
+  id: string;
+  type: 'curve' | 'organic' | 'pattern';
+  pathData: string;
+  cutOrder: number;
+}
+
+export interface AssemblyMarker {
+  id: string;
+  position: { x: number; y: number };
+  type: 'alignment' | 'reference' | 'fold' | 'glue';
+  label?: string;
+}
+
+// Extended BoxDesign interface with advanced features
+export interface AdvancedBoxDesign extends BoxDesign {
+  advancedFeatures: {
+    hinges?: HingeConfiguration[];
+    dividerSystem?: DividerSystem;
+    livingHinges?: LivingHingeConfig[];
+    complexGeometry?: ComplexGeometry;
+    multiPanelAssembly?: {
+      panels: AdvancedBoxPanel[];
+      assemblySequence: AssemblyStep[];
+    };
+  };
 }
 
 // Component props
