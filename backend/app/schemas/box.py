@@ -1,7 +1,7 @@
 """
 Pydantic schemas for box generation and templates.
 """
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any, List, Union
 from pydantic import BaseModel, Field, ConfigDict, validator
 from enum import Enum
 from .base import BaseSchema, TimestampSchema
@@ -28,6 +28,41 @@ class FileType(str, Enum):
     SVG = "svg"
     DXF = "dxf"
     PDF = "pdf"
+
+
+class HingeType(str, Enum):
+    """Types of hinges for advanced box features."""
+    PIANO = "piano"
+    BUTT = "butt"
+    LIVING = "living"
+    INVISIBLE = "invisible"
+
+
+class DividerPattern(str, Enum):
+    """Patterns for divider systems."""
+    RECTANGULAR_GRID = "rectangular_grid"
+    HEXAGONAL_GRID = "hexagonal_grid"
+    CUSTOM_LAYOUT = "custom_layout"
+    REMOVABLE_INSERTS = "removable_inserts"
+
+
+class LivingHingePattern(str, Enum):
+    """Living hinge cutting patterns."""
+    STRAIGHT_CUTS = "straight_cuts"
+    CURVED_PATTERN = "curved_pattern"
+    HONEYCOMB = "honeycomb"
+    PARAMETRIC_WAVES = "parametric_waves"
+
+
+class ManufacturingStage(str, Enum):
+    """Manufacturing stages for production planning."""
+    MATERIAL_PREP = "material_prep"
+    ROUGH_CUTTING = "rough_cutting"
+    PRECISION_CUTTING = "precision_cutting"
+    SCORING = "scoring"
+    ENGRAVING = "engraving"
+    QUALITY_CHECK = "quality_check"
+    ASSEMBLY_PREP = "assembly_prep"
 
 
 # Base schemas for box parameters
