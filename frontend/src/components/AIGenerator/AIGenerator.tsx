@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useMemo, memo } from 'react';
 import { cn } from '@/lib/utils';
 import {
   AIGeneratorState,
@@ -16,6 +16,8 @@ import { ResultGallery } from './ResultGallery/ResultGallery';
 import { ModelSelector } from './ModelSelector/ModelSelector';
 import { ProgressTracker } from './ProgressTracker/ProgressTracker';
 import { ResponsiveLayout } from './shared/ResponsiveLayout';
+import { usePerformanceMonitoring, withPerformanceMonitoring } from '@/lib/performance/metrics';
+import { computedCache } from '@/lib/performance/cache';
 
 interface AIGeneratorProps {
   className?: string;
@@ -24,45 +26,94 @@ interface AIGeneratorProps {
   onImageSelected?: (images: GeneratedImage[]) => void;
 }
 
-export const AIGenerator: React.FC<AIGeneratorProps> = ({
+const AIGeneratorComponent: React.FC<AIGeneratorProps> = ({
   className,
   onImageGenerated,
   onError,
   onImageSelected
 }) => {
-  const [state, setState] = useState<AIGeneratorState>({
-    availableModels: MOCK_MODELS,
-    activeModel: MOCK_MODELS[0] || null,
-    currentParameters: DEFAULT_GENERATION_PARAMETERS,
-    promptTemplates: [],
-    promptHistory: [],
-    jobs: [],
-    currentJob: null,
-    generatedImages: [],
-    selectedImages: [],
-    isGenerating: false,
-    showAdvanced: false,
-    galleryView: 'grid',
-    filterBy: {
-      favoriteOnly: false
-    }
-  });
+  // Performance monitoring
+  const { startMeasurement, endMeasurement, recordMetric } = usePerformanceMonitoring();
 
+  const [state, setState] = useState<AIGeneratorState>(() =>
+    computedCache.compute(
+      'ai-generator-initial-state',
+      () => ({
+        availableModels: MOCK_MODELS,
+        activeModel: MOCK_MODELS[0] || null,
+        currentParameters: DEFAULT_GENERATION_PARAMETERS,
+        promptTemplates: [],
+        promptHistory: [],
+        jobs: [],
+        currentJob: null,
+        generatedImages: [],
+        selectedImages: [],
+        isGenerating: false,
+        showAdvanced: false,
+        galleryView: 'grid',
+        filterBy: {
+          favoriteOnly: false
+        }
+      }),
+      [MOCK_MODELS, DEFAULT_GENERATION_PARAMETERS],
+      5 * 60 * 1000 // 5 minutes cache
+    )
+  );
+
+  // Memoized handlers with performance tracking
   const handleParameterChange = useCallback((parameters: GenerationParameters) => {
+    const measurementId = startMeasurement?.('component', 'parameter-change');
     setState(prev => ({ ...prev, currentParameters: parameters }));
-  }, []);
+    endMeasurement?.(measurementId);
+  }, [startMeasurement, endMeasurement]);
 
   const handleModelSelect = useCallback((model: AIModel) => {
+    const measurementId = startMeasurement?.('component', 'model-select');
     setState(prev => ({ ...prev, activeModel: model }));
-  }, []);
+    endMeasurement?.(measurementId);
+    recordMetric?.('user-interaction', 'model-selected', 1, { modelId: model.id });
+  }, [startMeasurement, endMeasurement, recordMetric]);
+
+  // Memoized computed values
+  const filteredImages = useMemo(() => {
+    const measurementId = startMeasurement?.('component', 'filter-images');
+
+    const filtered = computedCache.compute(
+      `filtered-images-${state.filterBy.favoriteOnly}`,
+      (images: GeneratedImage[], favoriteOnly: boolean) => {
+        return favoriteOnly ? images.filter(img => img.isFavorite) : images;
+      },
+      [state.generatedImages, state.filterBy.favoriteOnly],
+      30 * 1000 // 30 seconds cache
+    );
+
+    endMeasurement?.(measurementId);
+    return filtered;
+  }, [state.generatedImages, state.filterBy.favoriteOnly, startMeasurement, endMeasurement]);
+
+  const availableModelsCount = useMemo(() => {
+    return state.availableModels.filter(model => model.isActive).length;
+  }, [state.availableModels]);
+
+  const generationProgress = useMemo(() => {
+    if (!state.currentJob) return 0;
+    return Math.min(100, Math.max(0, state.currentJob.progress));
+  }, [state.currentJob]);
 
   const handleGenerationStart = useCallback(async () => {
+    const measurementId = startMeasurement?.('api', 'image-generation');
+
     if (!state.activeModel || !state.currentParameters.prompt.trim()) {
       onError?.('Please select a model and enter a prompt');
+      endMeasurement?.(measurementId);
       return;
     }
 
     setState(prev => ({ ...prev, isGenerating: true }));
+    recordMetric?.('user-interaction', 'generation-started', 1, {
+      modelId: state.activeModel.id,
+      promptLength: state.currentParameters.prompt.length
+    });
 
     try {
       const newJob: GenerationJob = {
@@ -123,6 +174,8 @@ export const AIGenerator: React.FC<AIGeneratorProps> = ({
       }));
 
       onImageGenerated?.(generatedImage);
+      endMeasurement?.(measurementId);
+      recordMetric?.('api', 'image-generation-success', 1);
 
     } catch (error) {
       console.error('Generation error:', error);
@@ -132,8 +185,12 @@ export const AIGenerator: React.FC<AIGeneratorProps> = ({
         isGenerating: false,
         currentJob: prev.currentJob ? { ...prev.currentJob, status: 'failed', error: error instanceof Error ? error.message : 'Unknown error' } : null
       }));
+      endMeasurement?.(measurementId);
+      recordMetric?.('api', 'image-generation-error', 1, {
+        error: error instanceof Error ? error.message : 'Unknown error'
+      });
     }
-  }, [state.activeModel, state.currentParameters, onError, onImageGenerated]);
+  }, [state.activeModel, state.currentParameters, onError, onImageGenerated, startMeasurement, endMeasurement, recordMetric]);
 
   const handleImageSelection = useCallback((imageIds: string[]) => {
     const selectedImages = state.generatedImages.filter(img => imageIds.includes(img.id));
@@ -216,7 +273,7 @@ export const AIGenerator: React.FC<AIGeneratorProps> = ({
             <section aria-labelledby="gallery-heading">
               <h3 id="gallery-heading" className="sr-only">Generated Images Gallery</h3>
               <ResultGallery
-                images={state.generatedImages}
+                images={filteredImages}
                 selectedImages={state.selectedImages}
                 onImageSelect={handleImageSelection}
                 onImageFavorite={handleImageToggleFavorite}
@@ -256,6 +313,11 @@ export const AIGenerator: React.FC<AIGeneratorProps> = ({
     </div>
   );
 };
+
+// Wrap with performance monitoring and memoization
+export const AIGenerator = memo(
+  withPerformanceMonitoring(AIGeneratorComponent, 'AIGenerator')
+);
 
 // Helper functions
 function generateId(): string {
