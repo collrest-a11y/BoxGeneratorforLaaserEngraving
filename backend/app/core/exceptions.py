@@ -55,6 +55,26 @@ class FileProcessingException(LaserEngravingException):
     pass
 
 
+class ProcessingError(LaserEngravingException):
+    """Exception for image processing errors."""
+    pass
+
+
+class StorageError(LaserEngravingException):
+    """Exception for file storage errors."""
+    pass
+
+
+class SecurityError(LaserEngravingException):
+    """Exception for security-related errors (virus detection, etc.)."""
+    pass
+
+
+class ValidationError(LaserEngravingException):
+    """Exception for validation errors."""
+    pass
+
+
 async def validation_exception_handler(
     request: Request, exc: RequestValidationError
 ) -> JSONResponse:
@@ -155,6 +175,10 @@ async def laser_engraving_exception_handler(
         ResourceNotFoundException: status.HTTP_404_NOT_FOUND,
         ResourceConflictException: status.HTTP_409_CONFLICT,
         FileProcessingException: status.HTTP_422_UNPROCESSABLE_ENTITY,
+        ProcessingError: status.HTTP_422_UNPROCESSABLE_ENTITY,
+        StorageError: status.HTTP_500_INTERNAL_SERVER_ERROR,
+        SecurityError: status.HTTP_400_BAD_REQUEST,
+        ValidationError: status.HTTP_400_BAD_REQUEST,
     }
 
     status_code = status_code_map.get(type(exc), status.HTTP_500_INTERNAL_SERVER_ERROR)

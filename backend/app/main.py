@@ -133,6 +133,10 @@ def custom_openapi():
                 "description": "File upload, processing, and export operations",
             },
             {
+                "name": "Image Processing",
+                "description": "Image upload, transformation, and optimization for laser engraving",
+            },
+            {
                 "name": "Materials",
                 "description": "Material database and cutting parameters",
             },
@@ -186,9 +190,11 @@ app.openapi = custom_openapi
 # Include API routers
 from .api.v1.auth import router as auth_router
 from .api.v1.boxes import router as box_router
+from .api.v1.images import router as image_router
 
 app.include_router(auth_router, prefix="/api/v1")
 app.include_router(box_router, prefix="/api/v1")
+app.include_router(image_router, prefix="/api/v1")
 
 
 @app.get("/docs", include_in_schema=False)

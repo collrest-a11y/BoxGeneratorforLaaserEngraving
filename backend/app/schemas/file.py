@@ -3,6 +3,7 @@ File-related Pydantic schemas.
 """
 import uuid
 from typing import Optional
+from datetime import datetime
 from pydantic import Field, field_validator
 from ..models.file import FileType, FileStatus
 from .base import BaseSchema, TimestampSchema
@@ -220,3 +221,36 @@ class BulkFileOperationResponse(BaseSchema):
                 "errors": []
             }
         }
+
+
+# Additional schemas for image processing
+
+class FileUploadResponse(BaseSchema):
+    """Response for file upload."""
+    id: uuid.UUID = Field(..., description="File ID")
+    filename: str = Field(..., description="Original filename")
+    file_size: int = Field(..., description="File size in bytes")
+    mime_type: str = Field(..., description="MIME type")
+    status: str = Field(..., description="Upload status")
+    uploaded_at: datetime = Field(..., description="Upload timestamp")
+
+
+class FileProcessingRequest(BaseSchema):
+    """Schema for file processing request."""
+    file_id: uuid.UUID
+    processing_options: Optional[dict] = Field(None, description="Processing options")
+
+
+class FileProcessingResponse(BaseSchema):
+    """Schema for file processing response."""
+    job_id: str = Field(..., description="Processing job ID")
+    status: str = Field(..., description="Processing status")
+    message: str = Field(..., description="Status message")
+
+
+class ProcessingJobResponse(BaseSchema):
+    """Response for processing job creation."""
+    job_id: str = Field(..., description="Processing job ID")
+    status: str = Field(..., description="Job status")
+    message: str = Field(..., description="Status message")
+    estimated_duration: Optional[int] = Field(None, description="Estimated processing time in seconds")
