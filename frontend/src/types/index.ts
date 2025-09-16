@@ -174,6 +174,90 @@ export interface BoxValidationResult {
   warnings: ValidationError[];
 }
 
+// Laser Calculator types
+export interface LaserMaterial extends BoxMaterial {
+  id: string;
+  category: 'wood' | 'acrylic' | 'metal' | 'fabric' | 'glass' | 'leather' | 'other';
+  properties: {
+    density: number; // kg/m³
+    meltingPoint?: number; // °C
+    thermalConductivity: number; // W/mK
+    absorptionCoefficient?: number; // for laser wavelength
+  };
+  cuttingParameters: LaserParameters[];
+  engravingParameters: LaserParameters[];
+  validated: boolean; // Has been tested and verified
+  userAdded: boolean; // Custom material added by user
+}
+
+export interface LaserParameters {
+  thicknessMin: number; // mm
+  thicknessMax: number; // mm
+  power: number; // percentage (0-100)
+  speed: number; // mm/min
+  passes: number;
+  kerfWidth: number; // mm
+  quality: 'draft' | 'standard' | 'high' | 'precision';
+  pulseFrequency?: number; // Hz for pulsed lasers
+  airAssist?: boolean;
+  notes?: string;
+}
+
+export interface LaserCalculationRequest {
+  material: LaserMaterial;
+  thickness: number; // mm
+  operation: 'cut' | 'engrave';
+  engraveDepth?: number; // mm for engraving
+  quality: LaserParameters['quality'];
+  laserSpecs?: {
+    maxPower: number; // watts
+    wavelength: number; // nm
+    beamDiameter: number; // mm
+  };
+}
+
+export interface LaserCalculationResult {
+  parameters: LaserParameters;
+  estimatedTime: number; // minutes
+  confidence: number; // 0-1, accuracy confidence
+  warnings: string[];
+  recommendations: string[];
+  costEstimate?: {
+    materialCost: number;
+    timeCost: number;
+    energyCost: number;
+    total: number;
+  };
+}
+
+export interface MaterialPreset {
+  id: string;
+  name: string;
+  description?: string;
+  material: LaserMaterial;
+  defaultThickness: number;
+  tags: string[];
+  createdBy: string;
+  public: boolean;
+  usageCount: number;
+  rating?: number; // 1-5 stars
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LaserCalculatorState {
+  selectedMaterial?: LaserMaterial;
+  thickness: number;
+  operation: 'cut' | 'engrave';
+  engraveDepth: number;
+  quality: LaserParameters['quality'];
+  calculationResult?: LaserCalculationResult;
+  isCalculating: boolean;
+  searchTerm: string;
+  selectedCategory?: LaserMaterial['category'];
+  favoritePresets: string[];
+}
+
 // Component props
 export interface BaseComponentProps {
   className?: string;
