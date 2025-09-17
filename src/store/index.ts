@@ -5,6 +5,8 @@ import boxParamsReducer from './slices/boxParamsSlice';
 import geometryReducer from './slices/geometrySlice';
 import uiReducer from './slices/uiSlice';
 import usageReducer from './slices/usageSlice';
+import historyReducer from './slices/historySlice';
+import projectsReducer from './slices/projectsSlice';
 
 export const store = configureStore({
   reducer: {
@@ -12,6 +14,8 @@ export const store = configureStore({
     geometry: geometryReducer,
     ui: uiReducer,
     usage: usageReducer,
+    history: historyReducer,
+    projects: projectsReducer,
     [claudeApiService.reducerPath]: claudeApiService.reducer,
   },
   middleware: (getDefaultMiddleware) =>
@@ -19,12 +23,17 @@ export const store = configureStore({
       serializableCheck: {
         // Ignore RTK Query action types
         ignoredActions: ['persist/PERSIST', 'persist/REHYDRATE'],
-        // Ignore Date fields in BoxParams and Geometry
+        // Ignore Date fields in BoxParams, Geometry, History, and Projects
         ignoredPaths: [
           'boxParams.current.createdAt',
           'boxParams.current.updatedAt',
           'geometry.lastGenerated',
-          'geometry.export.lastExported'
+          'geometry.export.lastExported',
+          'history.entries',
+          'history.lastAutoSave',
+          'projects.current',
+          'projects.library',
+          'projects.lastAutoSave'
         ],
       },
     }).concat(claudeApiService.middleware),
