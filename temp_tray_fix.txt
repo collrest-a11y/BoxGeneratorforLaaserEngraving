@@ -1,0 +1,37 @@
+  /**
+   * Generate a tray (box without top)
+   */
+  static generateTray(
+    width: number,
+    depth: number,
+    height: number,
+    material: MaterialGeometry
+  ): GeometryResult<BoxGeometry> {
+    const boxParams: BoxParams = {
+      id: 'tray',
+      name: 'Tray',
+      dimensions: { width, height, depth, unit: 'mm' },
+      material: {
+        thickness: material.thickness,
+        type: 'custom',
+        kerf: material.kerf,
+      },
+      joints: { type: 'finger' },
+      lid: { type: 'none' }, // No lid for tray
+      engravings: [],
+      exportFormat: 'svg',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+
+    const generationOptions: GeometryGenerationOptions = {
+      material,
+      jointSettings: FingerJointPresets.getPreset('custom', material.thickness),
+      kerfCompensation: true,
+      optimizeLayout: true,
+      includeGuides: false,
+      precision: 3,
+    };
+
+    return BoxGenerator.generateBox(boxParams, generationOptions);
+  }
