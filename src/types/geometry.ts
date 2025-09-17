@@ -219,6 +219,9 @@ export enum JointType {
   TAB = 'tab',
   GROOVE = 'groove',
   LIVING_HINGE = 'living_hinge',
+  DOVETAIL = 'dovetail',
+  T_SLOT = 't_slot',
+  PUZZLE = 'puzzle',
   NONE = 'none',
 }
 
@@ -231,4 +234,95 @@ export enum EdgeType {
   FLEX = 'flex',
   SLOTS = 'slots',
   ROUNDED = 'rounded',
+  DOG_BONE = 'dog_bone',
+  DECORATIVE = 'decorative',
 }
+/**
+ * Living hinge pattern types
+ */
+export enum LivingHingePattern {
+  PARALLEL_CUTS = 'parallel_cuts',
+  GRID_FLEX = 'grid_flex',
+  WAVE_PATTERN = 'wave_pattern',
+  DIAMOND_PATTERN = 'diamond_pattern',
+}
+
+/**
+ * Groove depth presets for common acrylic thicknesses
+ */
+export enum GroovePreset {
+  ACRYLIC_2MM = 'acrylic_2mm',
+  ACRYLIC_3MM = 'acrylic_3mm',
+  ACRYLIC_5MM = 'acrylic_5mm',
+  CUSTOM = 'custom',
+}
+
+/**
+ * Living hinge configuration
+ */
+export interface LivingHingeSettings {
+  pattern: LivingHingePattern;
+  slotWidth: number;
+  gapSpacing: number;
+  marginTop: number;
+  marginBottom: number;
+  flexibilityFactor: number; // 0-1, affects cut density
+  minFeatureSize: number;
+  bridgeWidth?: number; // For grid patterns
+}
+
+/**
+ * Groove settings for acrylic panel inserts
+ */
+export interface GrooveSettings {
+  preset: GroovePreset;
+  depth: number;
+  width: number;
+  insetFromEdge: number;
+  cornerRadius: number;
+  taperAngle?: number; // For easier insertion
+}
+
+/**
+ * Dovetail joint settings
+ */
+export interface DovetailSettings {
+  angle: number; // Typical 14-15 degrees
+  tailWidth: number;
+  pinWidth: number;
+  depth: number;
+  count: number;
+  tapering: boolean;
+}
+
+/**
+ * T-slot settings for modular assembly
+ */
+export interface TSlotSettings {
+  slotWidth: number;
+  slotDepth: number;
+  headWidth: number;
+  neckWidth: number;
+  tolerance: number;
+}
+
+/**
+ * Puzzle joint settings for decorative connections
+ */
+export interface PuzzleJointSettings {
+  puzzleType: 'jigsaw' | 'interlocking' | 'custom';
+  complexity: number; // 1-5 scale
+  lockingFeatures: boolean;
+  decorativePattern?: string;
+}
+
+/**
+ * Finger joint variations
+ */
+export interface AdvancedFingerJointSettings extends FingerJointSettings {
+  variation: 'standard' | 'dog_bone' | 'decorative' | 'offset';
+  dogBoneRadius?: number;
+  decorativePattern?: string;
+  offsetAmount?: number;
+}
+
