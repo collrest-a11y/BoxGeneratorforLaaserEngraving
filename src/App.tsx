@@ -4,14 +4,16 @@ import AIAnalysisWorkflow from './components/AIAnalysisWorkflow';
 import AIRefinementInterface from './components/AIRefinementInterface';
 import CostManagement from './components/CostManagement';
 import NotificationSystem from './components/NotificationSystem';
+import PreviewPanel from './components/preview/PreviewPanel';
 import './App.css';
 
 function App() {
-  const [activeTab, setActiveTab] = useState<'analysis' | 'refinement' | 'cost'>('analysis');
+  const [activeTab, setActiveTab] = useState<'analysis' | 'refinement' | 'cost' | 'preview'>('analysis');
   const { current: currentBoxParams } = useAppSelector(state => state.boxParams);
   const { isAnalyzing, isRefining } = useAppSelector(state => state.ui);
+  const { current: currentGeometry, isGenerating } = useAppSelector(state => state.geometry);
 
-  const handleTabChange = (tab: 'analysis' | 'refinement' | 'cost') => {
+  const handleTabChange = (tab: 'analysis' | 'refinement' | 'cost' | 'preview') => {
     setActiveTab(tab);
   };
 
@@ -59,6 +61,16 @@ function App() {
             <span className="tab-icon">💰</span>
             Cost Management
           </button>
+
+          <button
+            className={`nav-tab ${activeTab === 'preview' ? 'active' : ''}`}
+            onClick={() => handleTabChange('preview')}
+            disabled={!currentBoxParams || isAnalyzing || isRefining}
+          >
+            <span className="tab-icon">👁️</span>
+            Preview
+            {isGenerating && <span className="loading-indicator">●</span>}
+          </button>
         </div>
 
         {currentBoxParams && (
@@ -96,6 +108,21 @@ function App() {
         {activeTab === 'cost' && (
           <div className="tab-content">
             <CostManagement showDetailed={true} />
+          </div>
+        )}
+
+        {activeTab === 'preview' && (
+          <div className="tab-content tab-content--preview">
+            <PreviewPanel
+              geometry={currentGeometry}
+              isLoading={isGenerating}
+              onExportSVG={() => {
+                console.log('SVG export initiated');
+              }}
+              onFaceSelect={(faceId) => {
+                console.log('Face selected:', faceId);
+              }}
+            />
           </div>
         )}
       </main>

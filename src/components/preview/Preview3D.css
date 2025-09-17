@@ -1,0 +1,412 @@
+/**
+ * 3D Preview Component Styles
+ * Optimized for Three.js rendering performance
+ */
+
+.preview-3d {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(135deg, #f5f5f5 0%, #e8e8e8 100%);
+  border: 1px solid #e0e0e0;
+  border-radius: 8px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', sans-serif;
+}
+
+.preview-3d--empty {
+  justify-content: center;
+  align-items: center;
+}
+
+.preview-3d--loading {
+  position: relative;
+}
+
+.preview-3d--loading::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: rgba(255, 255, 255, 0.8);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 20;
+  backdrop-filter: blur(2px);
+}
+
+.preview-3d--loading::before {
+  content: 'Generating 3D model...';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 21;
+  font-size: 0.9rem;
+  color: #666;
+  background: white;
+  padding: 1rem 2rem;
+  border-radius: 4px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
+/* Placeholder */
+.preview-3d__placeholder {
+  text-align: center;
+  color: #666;
+  padding: 2rem;
+}
+
+.preview-3d__placeholder-icon {
+  width: 4rem;
+  height: 4rem;
+  margin-bottom: 1rem;
+  opacity: 0.3;
+}
+
+.preview-3d__placeholder-text {
+  font-size: 1.1rem;
+  font-weight: 500;
+  margin: 0 0 0.5rem 0;
+}
+
+.preview-3d__placeholder-hint {
+  font-size: 0.9rem;
+  margin: 0;
+  opacity: 0.7;
+}
+
+/* Controls */
+.preview-3d__controls {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.75rem 1rem;
+  background-color: rgba(255, 255, 255, 0.95);
+  border-bottom: 1px solid #e0e0e0;
+  z-index: 10;
+  backdrop-filter: blur(4px);
+}
+
+.preview-3d__info {
+  display: flex;
+  gap: 1rem;
+  font-size: 0.8rem;
+  color: #666;
+}
+
+.preview-3d__info-item {
+  white-space: nowrap;
+}
+
+/* Viewport */
+.preview-3d__viewport {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+  user-select: none;
+}
+
+.preview-3d__viewport canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* Interaction states */
+.preview-3d__viewport:active {
+  cursor: grabbing !important;
+}
+
+/* Status indicators */
+.preview-3d__status {
+  position: absolute;
+  bottom: 1rem;
+  left: 1rem;
+  background-color: rgba(0, 0, 0, 0.8);
+  color: white;
+  padding: 0.5rem 0.75rem;
+  border-radius: 4px;
+  font-size: 0.8rem;
+  z-index: 5;
+  backdrop-filter: blur(4px);
+}
+
+.preview-3d__hover-info {
+  position: absolute;
+  bottom: 3rem;
+  left: 1rem;
+  background-color: rgba(74, 144, 226, 0.9);
+  color: white;
+  padding: 0.25rem 0.5rem;
+  border-radius: 2px;
+  font-size: 0.75rem;
+  z-index: 5;
+  backdrop-filter: blur(4px);
+  animation: hover-fade-in 0.2s ease-out;
+}
+
+@keyframes hover-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Controls overlay */
+.preview-3d__controls-overlay {
+  position: absolute;
+  top: 4rem;
+  right: 1rem;
+  background-color: rgba(255, 255, 255, 0.95);
+  border: 1px solid #e0e0e0;
+  border-radius: 4px;
+  padding: 0.75rem;
+  z-index: 5;
+  backdrop-filter: blur(4px);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
+.preview-3d__control-group {
+  margin-bottom: 0.75rem;
+}
+
+.preview-3d__control-group:last-child {
+  margin-bottom: 0;
+}
+
+.preview-3d__control-label {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: #333;
+  margin-bottom: 0.25rem;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.preview-3d__control-input {
+  width: 100%;
+  margin-bottom: 0.5rem;
+}
+
+.preview-3d__control-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+  margin-bottom: 0.25rem;
+  color: #666;
+}
+
+.preview-3d__control-checkbox input[type="checkbox"] {
+  margin: 0;
+}
+
+/* Performance indicators */
+.preview-3d__performance {
+  position: absolute;
+  top: 1rem;
+  left: 1rem;
+  background-color: rgba(255, 255, 255, 0.9);
+  padding: 0.5rem;
+  border-radius: 2px;
+  font-size: 0.7rem;
+  color: #666;
+  z-index: 5;
+  backdrop-filter: blur(4px);
+  font-family: 'Monaco', 'Menlo', monospace;
+}
+
+/* Loading spinner */
+.preview-3d__loading-spinner {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 21;
+}
+
+.spinner {
+  width: 2rem;
+  height: 2rem;
+  border: 2px solid #f3f3f3;
+  border-top: 2px solid #4a90e2;
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+/* Responsive design */
+@media (max-width: 768px) {
+  .preview-3d__controls {
+    flex-direction: column;
+    gap: 0.5rem;
+    align-items: stretch;
+  }
+
+  .preview-3d__info {
+    justify-content: center;
+    font-size: 0.75rem;
+    flex-direction: column;
+    gap: 0.25rem;
+    text-align: center;
+  }
+
+  .preview-3d__controls-overlay {
+    position: relative;
+    top: auto;
+    right: auto;
+    margin: 0.5rem;
+  }
+
+  .preview-3d__status,
+  .preview-3d__hover-info {
+    font-size: 0.7rem;
+    padding: 0.25rem 0.5rem;
+  }
+}
+
+/* Touch device optimizations */
+@media (hover: none) and (pointer: coarse) {
+  .preview-3d__viewport {
+    cursor: default !important;
+  }
+
+  .preview-3d__hover-info {
+    display: none;
+  }
+}
+
+/* High DPI displays */
+@media (-webkit-min-device-pixel-ratio: 2), (min-resolution: 192dpi) {
+  .preview-3d__viewport canvas {
+    image-rendering: -webkit-optimize-contrast;
+    image-rendering: crisp-edges;
+  }
+}
+
+/* Dark mode support */
+@media (prefers-color-scheme: dark) {
+  .preview-3d {
+    background: linear-gradient(135deg, #2a2a2a 0%, #1a1a1a 100%);
+    border-color: #333;
+  }
+
+  .preview-3d__controls {
+    background-color: rgba(42, 42, 42, 0.95);
+    border-color: #333;
+  }
+
+  .preview-3d__controls-overlay {
+    background-color: rgba(42, 42, 42, 0.95);
+    border-color: #333;
+  }
+
+  .preview-3d__info {
+    color: #ccc;
+  }
+
+  .preview-3d__control-label {
+    color: #ddd;
+  }
+
+  .preview-3d__control-checkbox {
+    color: #999;
+  }
+
+  .preview-3d__placeholder {
+    color: #999;
+  }
+
+  .preview-3d__performance {
+    background-color: rgba(42, 42, 42, 0.9);
+    color: #ccc;
+  }
+
+  .preview-3d--loading::before {
+    background: #2a2a2a;
+    color: #ccc;
+  }
+}
+
+/* Reduced motion support */
+@media (prefers-reduced-motion: reduce) {
+  .preview-3d__hover-info {
+    animation: none;
+  }
+
+  .spinner {
+    animation: none;
+  }
+
+  .preview-3d--loading::after {
+    backdrop-filter: none;
+  }
+}
+
+/* Focus indicators for accessibility */
+.preview-3d__viewport:focus {
+  outline: 2px solid #4a90e2;
+  outline-offset: 2px;
+}
+
+/* Print styles */
+@media print {
+  .preview-3d {
+    border: none;
+    background: white;
+  }
+
+  .preview-3d__controls,
+  .preview-3d__controls-overlay,
+  .preview-3d__status,
+  .preview-3d__hover-info,
+  .preview-3d__performance {
+    display: none;
+  }
+
+  .preview-3d__viewport {
+    overflow: visible;
+  }
+
+  .preview-3d__viewport canvas {
+    max-width: 100%;
+    max-height: 80vh;
+    object-fit: contain;
+  }
+}
+
+/* WebGL context loss handling */
+.preview-3d--context-lost {
+  background-color: #ffe6e6;
+  border-color: #ff9999;
+}
+
+.preview-3d--context-lost::after {
+  content: 'WebGL context lost. Please refresh the page.';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background: #ff4444;
+  color: white;
+  padding: 1rem 2rem;
+  border-radius: 4px;
+  font-size: 0.9rem;
+  z-index: 30;
+}

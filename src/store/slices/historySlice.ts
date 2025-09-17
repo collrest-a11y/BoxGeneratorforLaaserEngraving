@@ -41,14 +41,14 @@ const historySlice = createSlice({
     }>) => {
       if (!state.isRecording) return;
 
-      const { params, action, actionType } = action.payload;
+      const { params, action: actionName, actionType } = action.payload;
 
       // Create new entry
       const newEntry: HistoryEntry = {
         id: crypto.randomUUID(),
         params: JSON.parse(JSON.stringify(params)), // Deep clone
         timestamp: new Date(),
-        action,
+        action: actionName,
         actionType,
       };
 
@@ -159,12 +159,12 @@ const historySlice = createSlice({
       state.isRecording = true;
 
       // Add the batch result as a single entry
-      const { params, action, actionType } = action.payload;
+      const { params, action: actionName, actionType } = action.payload;
       const newEntry: HistoryEntry = {
         id: crypto.randomUUID(),
         params: JSON.parse(JSON.stringify(params)),
         timestamp: new Date(),
-        action,
+        action: actionName,
         actionType,
       };
 

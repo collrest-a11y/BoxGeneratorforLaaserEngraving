@@ -228,3 +228,40 @@
     font-size: 1.25rem;
   }
 }
+
+/* Preview Tab Specific Styles */
+.tab-content--preview {
+  height: calc(100vh - 200px); /* Adjust based on header/nav height */
+  padding: 0;
+  display: flex;
+}
+
+.tab-content--preview .preview-panel {
+  border: none;
+  border-radius: 0;
+  flex: 1;
+}
+
+/* Override default tab content padding for preview */
+.tab-content--preview {
+  padding: 0 !important;
+}
+
+/* Ensure proper z-index for preview controls */
+.tab-content--preview .preview-panel__controls {
+  z-index: 20;
+}
+
+/* Mobile adjustments for preview */
+@media (max-width: 768px) {
+  .tab-content--preview {
+    height: calc(100vh - 250px);
+  }
+}
+
+/* Dark mode support for preview integration */
+@media (prefers-color-scheme: dark) {
+  .tab-content--preview {
+    background-color: #1a1a1a;
+  }
+}

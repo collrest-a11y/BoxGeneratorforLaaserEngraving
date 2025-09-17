@@ -677,8 +677,32 @@ export class SpecializedBoxGenerators {
     material: MaterialGeometry
   ): GeometryResult<BoxGeometry> {
     const boxParams: BoxParams = {
-      // Tray has no lid
-    });
+      id: 'tray-box',
+      name: 'Tray Box',
+      dimensions: { width, height, depth, unit: 'mm' },
+      material: {
+        thickness: material.thickness,
+        type: 'custom',
+        kerf: material.kerf,
+      },
+      joints: { type: 'finger' },
+      lid: { type: 'none' }, // Tray has no lid
+      engravings: [],
+      exportFormat: 'svg',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+
+    const generationOptions: GeometryGenerationOptions = {
+      material,
+      jointSettings: FingerJointPresets.getPreset('custom', material.thickness),
+      kerfCompensation: true,
+      optimizeLayout: true,
+      includeGuides: false,
+      precision: 3,
+    };
+
+    return BoxGenerator.generateBox(boxParams, generationOptions);
   }
 
   /**

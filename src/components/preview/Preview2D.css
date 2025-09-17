@@ -1,0 +1,346 @@
+/**
+ * 2D Preview Component Styles
+ * Optimized for real-time preview performance
+ */
+
+.preview-2d {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background-color: #fafafa;
+  border: 1px solid #e0e0e0;
+  border-radius: 8px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', sans-serif;
+}
+
+.preview-2d--empty {
+  justify-content: center;
+  align-items: center;
+}
+
+/* Placeholder */
+.preview-2d__placeholder {
+  text-align: center;
+  color: #666;
+  padding: 2rem;
+}
+
+.preview-2d__placeholder-icon {
+  width: 4rem;
+  height: 4rem;
+  margin-bottom: 1rem;
+  opacity: 0.3;
+}
+
+.preview-2d__placeholder-text {
+  font-size: 1.1rem;
+  font-weight: 500;
+  margin: 0 0 0.5rem 0;
+}
+
+.preview-2d__placeholder-hint {
+  font-size: 0.9rem;
+  margin: 0;
+  opacity: 0.7;
+}
+
+/* Controls */
+.preview-2d__controls {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.75rem 1rem;
+  background-color: #fff;
+  border-bottom: 1px solid #e0e0e0;
+  z-index: 10;
+}
+
+.preview-2d__controls-group {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.preview-2d__control-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  background-color: #f5f5f5;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  color: #333;
+}
+
+.preview-2d__control-btn:hover {
+  background-color: #e8e8e8;
+  border-color: #ccc;
+}
+
+.preview-2d__control-btn:active {
+  transform: translateY(1px);
+}
+
+.preview-2d__control-btn svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.preview-2d__info {
+  display: flex;
+  gap: 1rem;
+  font-size: 0.8rem;
+  color: #666;
+}
+
+.preview-2d__info-item {
+  white-space: nowrap;
+}
+
+/* Legend */
+.preview-2d__legend {
+  position: absolute;
+  top: 4rem;
+  right: 1rem;
+  background-color: rgba(255, 255, 255, 0.95);
+  border: 1px solid #e0e0e0;
+  border-radius: 4px;
+  padding: 0.75rem;
+  z-index: 5;
+  font-size: 0.8rem;
+  backdrop-filter: blur(4px);
+}
+
+.preview-2d__legend-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.25rem;
+}
+
+.preview-2d__legend-item:last-child {
+  margin-bottom: 0;
+}
+
+.preview-2d__legend-line {
+  width: 1.5rem;
+  flex-shrink: 0;
+}
+
+/* Viewport */
+.preview-2d__viewport {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+  user-select: none;
+}
+
+.preview-2d__svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  transition: transform 0.1s ease-out;
+  will-change: transform;
+}
+
+/* Path interactions */
+.preview-2d__svg .path-cut:hover,
+.preview-2d__svg .path-score:hover,
+.preview-2d__svg .path-engrave:hover {
+  stroke-opacity: 1;
+}
+
+.preview-2d__svg .path-hovered {
+  stroke-opacity: 1;
+  filter: drop-shadow(0 0 1px currentColor);
+}
+
+.preview-2d__svg .path-selected {
+  stroke-opacity: 1;
+  animation: selection-pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes selection-pulse {
+  0%, 100% {
+    filter: drop-shadow(0 0 2px currentColor);
+  }
+  50% {
+    filter: drop-shadow(0 0 4px currentColor);
+  }
+}
+
+/* Face groups */
+.preview-2d__svg .face-group:hover .path-cut,
+.preview-2d__svg .face-group:hover .path-score,
+.preview-2d__svg .face-group:hover .path-engrave {
+  stroke-opacity: 1;
+}
+
+/* Labels */
+.preview-2d__svg .face-label {
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Status */
+.preview-2d__status {
+  position: absolute;
+  bottom: 1rem;
+  left: 1rem;
+  background-color: rgba(0, 0, 0, 0.8);
+  color: white;
+  padding: 0.5rem 0.75rem;
+  border-radius: 4px;
+  font-size: 0.8rem;
+  z-index: 5;
+}
+
+/* Responsive design */
+@media (max-width: 768px) {
+  .preview-2d__controls {
+    flex-direction: column;
+    gap: 0.5rem;
+    align-items: stretch;
+  }
+
+  .preview-2d__controls-group {
+    justify-content: center;
+  }
+
+  .preview-2d__info {
+    justify-content: center;
+    font-size: 0.75rem;
+  }
+
+  .preview-2d__legend {
+    position: relative;
+    top: auto;
+    right: auto;
+    margin: 0.5rem;
+    align-self: flex-end;
+  }
+
+  .preview-2d__control-btn {
+    padding: 0.75rem 1rem;
+    font-size: 0.9rem;
+  }
+}
+
+/* High DPI displays */
+@media (-webkit-min-device-pixel-ratio: 2), (min-resolution: 192dpi) {
+  .preview-2d__svg {
+    shape-rendering: geometricPrecision;
+  }
+}
+
+/* Performance optimizations */
+.preview-2d__svg * {
+  vector-effect: non-scaling-stroke;
+}
+
+.preview-2d__viewport {
+  contain: layout style paint;
+}
+
+/* Dark mode support */
+@media (prefers-color-scheme: dark) {
+  .preview-2d {
+    background-color: #1a1a1a;
+    border-color: #333;
+  }
+
+  .preview-2d__controls {
+    background-color: #2a2a2a;
+    border-color: #333;
+  }
+
+  .preview-2d__control-btn {
+    background-color: #333;
+    border-color: #444;
+    color: #fff;
+  }
+
+  .preview-2d__control-btn:hover {
+    background-color: #404040;
+    border-color: #555;
+  }
+
+  .preview-2d__legend {
+    background-color: rgba(42, 42, 42, 0.95);
+    border-color: #333;
+    color: #fff;
+  }
+
+  .preview-2d__info {
+    color: #ccc;
+  }
+
+  .preview-2d__placeholder {
+    color: #999;
+  }
+
+  .preview-2d__svg .face-label {
+    fill: #ccc;
+  }
+}
+
+/* Loading state */
+.preview-2d--loading {
+  position: relative;
+}
+
+.preview-2d--loading::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: rgba(255, 255, 255, 0.8);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 20;
+}
+
+.preview-2d--loading::before {
+  content: 'Generating preview...';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 21;
+  font-size: 0.9rem;
+  color: #666;
+}
+
+/* Print styles */
+@media print {
+  .preview-2d {
+    border: none;
+    background: white;
+  }
+
+  .preview-2d__controls,
+  .preview-2d__legend,
+  .preview-2d__status {
+    display: none;
+  }
+
+  .preview-2d__viewport {
+    overflow: visible;
+  }
+
+  .preview-2d__svg {
+    position: static;
+    width: 100%;
+    height: auto;
+  }
+}
